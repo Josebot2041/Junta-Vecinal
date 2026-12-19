@@ -47,7 +47,9 @@ const generateFines = async (req, res) => {
     });
   } catch (error) {
     console.error('Error al generar multas:', error);
-    res.status(500).json({ error: 'Error al generar las multas automáticas' });
+    res.status(error.statusCode || 500).json({
+      error: error.message || 'Error al generar las multas automáticas',
+    });
   }
 };
 

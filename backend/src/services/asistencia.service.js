@@ -14,6 +14,7 @@ class AsistenciaService {
       FROM vecinos v
       LEFT JOIN asistencias a 
         ON v.id = a.vecino_id AND a.asamblea_id = $1
+      WHERE COALESCE(v.cargo, '') <> 'SuperAdmin'
       ORDER BY v.nombre ASC
     `;
     const result = await db.query(query, [asambleaId]);
@@ -39,17 +40,24 @@ class AsistenciaService {
     const asambleaRes = await db.query('SELECT nombre FROM asambleas WHERE id = $1', [asambleaId]);
     const asambleaNombre = asambleaRes.rows[0]?.nombre || 'Asamblea';
 
-    // 2. Determinar monto desde tipos_multa si no se envió explícitamente
+    // 2. Determinar monto desde tipos_multa (debe estar Activa en el Estatuto)
     let montoMulta = monto !== null && monto !== undefined ? Number(monto) : null;
     if (!montoMulta || Number.isNaN(montoMulta)) {
       const multaEstatuto = await estatutoService.getMultaActivaPorCausal(
         'inasistencia_asamblea',
         'inasistencia'
       );
-      montoMulta = multaEstatuto ? Number(multaEstatuto.monto) : 50.00;
+      if (!multaEstatuto || Number(multaEstatuto.monto) <= 0) {
+        const err = new Error(
+          'No hay una multa activa por inasistencia en el Estatuto. Actívala en el módulo Estatuto para generar multas.'
+        );
+        err.statusCode = 400;
+        throw err;
+      }
+      montoMulta = Number(multaEstatuto.monto);
     }
 
-    // 3. Insertar multa en la tabla pagos para cada vecino con estado 'absent' (o sin registro explícito)
+    // 3. Insertar multa en la tabla pagos para cada vecino con estado 'absent' (evitando duplicados en la misma asamblea)
     const query = `
       INSERT INTO pagos (vecino_id, concepto, monto, estado)
       SELECT 
@@ -59,7 +67,13 @@ class AsistenciaService {
         'Pendiente'
       FROM vecinos v
       LEFT JOIN asistencias a ON v.id = a.vecino_id AND a.asamblea_id = $1
-      WHERE COALESCE(a.estado, 'absent') = 'absent'
+      WHERE COALESCE(v.cargo, '') <> 'SuperAdmin'
+        AND COALESCE(a.estado, 'absent') = 'absent'
+        AND NOT EXISTS (
+          SELECT 1 FROM pagos p
+          WHERE p.vecino_id = v.id
+            AND p.concepto = CONCAT('Multa por Inasistencia: ', $2::text)
+        )
       RETURNING *;
     `;
     const result = await db.query(query, [asambleaId, asambleaNombre, montoMulta]);

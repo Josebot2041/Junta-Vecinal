@@ -2,8 +2,8 @@
 
 import { useState, useEffect } from "react";
 import { apiFetch } from "@/lib/api";
+import { useModal } from "@/components/ModalProvider";
 
-// Interfaces de Tipado
 interface NeighborAttendance {
   id: string;
   name: string;
@@ -29,14 +29,16 @@ interface Justificacion {
   motivo: string;
   descripcion: string;
   documento_url?: string;
-  estado: string; // 'Pendiente' | 'Aprobada' | 'Rechazada'
+  estado: string;
   creado_en: string;
 }
 
 export default function AttendancePage() {
+  const { showAlert, showConfirm } = useModal();
   const [selectedEvent, setSelectedEvent] = useState<string>("");
   const [events, setEvents] = useState<EventItem[]>([]);
   const [searchQuery, setSearchQuery] = useState<string>("");
+  const [statusFilter, setStatusFilter] = useState<"all" | "present" | "absent" | "justified">("all");
   const [isFinesModalOpen, setIsFinesModalOpen] = useState<boolean>(false);
   const [isJustificacionesModalOpen, setIsJustificacionesModalOpen] = useState<boolean>(false);
   const [previewDocModal, setPreviewDocModal] = useState<string | null>(null);
@@ -49,44 +51,38 @@ export default function AttendancePage() {
   } | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [isLoadingEvents, setIsLoadingEvents] = useState<boolean>(true);
-  const [montoMultaEstatuto, setMontoMultaEstatuto] = useState<number>(30);
+  const [isBulkSaving, setIsBulkSaving] = useState<boolean>(false);
+  const [montoMultaEstatuto, setMontoMultaEstatuto] = useState<number | null>(null);
 
-  // Cargar justificaciones
   const fetchJustificaciones = async () => {
     try {
       const res = await apiFetch("/asistencias/justificaciones");
       if (res.ok) {
-        const data = await res.json();
-        setJustificaciones(data);
+        setJustificaciones(await res.json());
       }
     } catch (error) {
       console.error("Error al cargar justificaciones:", error);
     }
   };
 
-  // Cargar pre-quórum
   const fetchPreQuorum = async (asambleaId: string) => {
     if (!asambleaId) return;
     try {
       const res = await apiFetch(`/asambleas/${asambleaId}/pre-quorum`);
       if (res.ok) {
-        const data = await res.json();
-        setPreQuorum(data);
+        setPreQuorum(await res.json());
       }
     } catch (error) {
       console.error("Error al cargar pre-quórum:", error);
     }
   };
 
-  // 1. Cargar las asambleas creadas desde el Backend
   useEffect(() => {
     const fetchAsambleas = async () => {
       setIsLoadingEvents(true);
       try {
         const response = await apiFetch("/asambleas");
-        if (!response.ok) {
-          throw new Error("Error al obtener las asambleas");
-        }
+        if (!response.ok) throw new Error("Error al obtener las asambleas");
         const data = await response.json();
 
         const mappedEvents: EventItem[] = data.map((item: any) => ({
@@ -95,7 +91,6 @@ export default function AttendancePage() {
         }));
 
         setEvents(mappedEvents);
-
         if (mappedEvents.length > 0) {
           setSelectedEvent(mappedEvents[0].id);
         }
@@ -124,40 +119,37 @@ export default function AttendancePage() {
       .catch(() => null);
   }, []);
 
-  // 2. Cargar los vecinos y asistencias según la asamblea seleccionada
+  const loadAttendanceForEvent = async (eventId: string) => {
+    if (!eventId) return;
+    setIsLoading(true);
+    try {
+      const response = await apiFetch(`/asistencias/${eventId}`);
+      if (!response.ok) throw new Error("Error al obtener las asistencias");
+      const data = await response.json();
+
+      const mappedList: NeighborAttendance[] = data.map((item: any) => ({
+        id: String(item.id),
+        name: item.nombre,
+        property: item.property,
+        initials: item.nombre
+          .split(" ")
+          .filter(Boolean)
+          .map((n: string) => n[0])
+          .join("")
+          .slice(0, 2)
+          .toUpperCase(),
+        status: item.status,
+      }));
+      setAttendanceList(mappedList);
+    } catch (error) {
+      console.error("Error al cargar la lista de asistencia:", error);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   useEffect(() => {
-    const fetchAttendance = async () => {
-      if (!selectedEvent) return;
-      setIsLoading(true);
-      try {
-        const response = await apiFetch(`/asistencias/${selectedEvent}`);
-        if (!response.ok) {
-          throw new Error("Error al obtener las asistencias");
-        }
-        const data = await response.json();
-
-        const mappedList: NeighborAttendance[] = data.map((item: any) => ({
-          id: String(item.id),
-          name: item.nombre,
-          property: item.property,
-          initials: item.nombre
-            .split(" ")
-            .map((n: string) => n[0])
-            .join("")
-            .slice(0, 2)
-            .toUpperCase(),
-          status: item.status,
-        }));
-
-        setAttendanceList(mappedList);
-      } catch (error) {
-        console.error("Error al cargar la lista de asistencia:", error);
-      } finally {
-        setIsLoading(false);
-      }
-    };
-
-    fetchAttendance();
+    loadAttendanceForEvent(selectedEvent);
     fetchPreQuorum(selectedEvent);
   }, [selectedEvent]);
 
@@ -169,52 +161,34 @@ export default function AttendancePage() {
       });
       if (res.ok) {
         await fetchJustificaciones();
-        // Recargar asistencia para reflejar estado 'justified' / 'absent'
-        if (selectedEvent) {
-          const response = await apiFetch(`/asistencias/${selectedEvent}`);
-          if (response.ok) {
-            const data = await response.json();
-            const mappedList: NeighborAttendance[] = data.map((item: any) => ({
-              id: String(item.id),
-              name: item.nombre,
-              property: item.property,
-              initials: item.nombre
-                .split(" ")
-                .map((n: string) => n[0])
-                .join("")
-                .slice(0, 2)
-                .toUpperCase(),
-              status: item.status,
-            }));
-            setAttendanceList(mappedList);
-          }
-        }
-      } else {
-        alert("Error al resolver la solicitud de licencia.");
+        await loadAttendanceForEvent(selectedEvent);
+      } else if (res.status !== 403) {
+        await showAlert({
+          type: "error",
+          message: "Error al resolver la solicitud de licencia.",
+        });
       }
     } catch (err) {
       console.error("Error al resolver justificación:", err);
     }
   };
 
-  // Cálculo dinámico del Quorum
   const totalRegistered = attendanceList.length;
-  const presentCount = attendanceList.filter(
-    (item) => item.status === "present",
-  ).length;
+  const presentCount = attendanceList.filter((item) => item.status === "present").length;
+  const absentCount = attendanceList.filter((item) => item.status === "absent").length;
+  const justifiedCount = attendanceList.filter((item) => item.status === "justified").length;
   const quorumPercentage =
-    totalRegistered > 0
-      ? Math.round((presentCount / totalRegistered) * 100)
-      : 0;
+    totalRegistered > 0 ? Math.round((presentCount / totalRegistered) * 100) : 0;
+  const hasLegalQuorum = totalRegistered > 0 && presentCount > totalRegistered / 2;
 
   const handleStatusChange = async (
     id: string,
-    status: "present" | "absent" | "justified",
+    status: "present" | "absent" | "justified"
   ) => {
     const previousList = [...attendanceList];
 
     setAttendanceList((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, status } : item)),
+      prev.map((item) => (item.id === id ? { ...item, status } : item))
     );
 
     try {
@@ -228,14 +202,77 @@ export default function AttendancePage() {
       });
 
       if (!response.ok) {
-        throw new Error("Error al guardar la asistencia en el servidor");
+        setAttendanceList(previousList);
+        if (response.status !== 403) {
+          await showAlert({
+            type: "error",
+            message: "No se pudo actualizar el estado de asistencia. Inténtelo de nuevo.",
+          });
+        }
       }
     } catch (error) {
       console.error("Error al actualizar la asistencia:", error);
       setAttendanceList(previousList);
-      alert(
-        "No se pudo actualizar el estado de asistencia. Inténtelo de nuevo.",
-      );
+      await showAlert({
+        type: "error",
+        message: "Error de conexión al guardar asistencia.",
+      });
+    }
+  };
+
+  const handleBulkAction = async (targetStatus: "present" | "absent") => {
+    if (!selectedEvent || attendanceList.length === 0) return;
+
+    const targets =
+      targetStatus === "present"
+        ? attendanceList.filter((n) => n.status !== "present")
+        : attendanceList.filter((n) => n.status !== "present" && n.status !== "justified");
+
+    if (targets.length === 0) {
+      await showAlert({
+        type: "info",
+        message:
+          targetStatus === "present"
+            ? "Todos los vecinos ya están marcados como Presentes."
+            : "No quedan vecinos pendientes por marcar como Ausentes.",
+      });
+      return;
+    }
+
+    const ok = await showConfirm({
+      title: targetStatus === "present" ? "Marcar todos presentes" : "Marcar restantes ausentes",
+      message:
+        targetStatus === "present"
+          ? `¿Marcar como Presente a los ${targets.length} vecinos que aún no están presentes?`
+          : `¿Marcar como Ausente a los ${targets.length} vecinos sin asistencia ni licencia?`,
+      confirmText: "Confirmar",
+      danger: targetStatus === "absent",
+    });
+    if (!ok) return;
+
+    setIsBulkSaving(true);
+    try {
+      for (const n of targets) {
+        const res = await apiFetch("/asistencias/attendance", {
+          method: "POST",
+          body: JSON.stringify({
+            eventId: selectedEvent,
+            neighborId: n.id,
+            status: targetStatus,
+          }),
+        });
+        if (res.status === 403) {
+          await loadAttendanceForEvent(selectedEvent);
+          return;
+        }
+      }
+      await loadAttendanceForEvent(selectedEvent);
+      await showAlert({
+        type: "success",
+        message: `Se actualizó la asistencia de ${targets.length} vecinos.`,
+      });
+    } finally {
+      setIsBulkSaving(false);
     }
   };
 
@@ -249,114 +286,179 @@ export default function AttendancePage() {
       const data = await response.json();
 
       if (response.ok) {
-        alert(data.message || "Multas generadas exitosamente.");
         setIsFinesModalOpen(false);
+        await showAlert({
+          type: "success",
+          title: "Multas generadas",
+          message: data.message || "Multas generadas exitosamente.",
+        });
+      } else if (response.status !== 403) {
+        await showAlert({
+          type: "error",
+          message: data.error || "Hubo un error al generar las multas.",
+        });
       } else {
-        alert(data.error || "Hubo un error al generar las multas.");
+        setIsFinesModalOpen(false);
       }
     } catch (error) {
       console.error("Error al generar multas:", error);
-      alert("Error de conexión al generar las multas.");
+      await showAlert({
+        type: "error",
+        message: "Error de conexión al generar las multas.",
+      });
     }
   };
 
-  const filteredNeighbors = attendanceList.filter(
-    (neighbor) =>
-      neighbor.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      neighbor.property.toLowerCase().includes(searchQuery.toLowerCase()),
-  );
+  const filteredNeighbors = attendanceList.filter((neighbor) => {
+    if (statusFilter !== "all" && neighbor.status !== statusFilter) return false;
+    const q = searchQuery.toLowerCase();
+    return (
+      !q ||
+      neighbor.name.toLowerCase().includes(q) ||
+      neighbor.property.toLowerCase().includes(q)
+    );
+  });
+
+  const pendingLicenciasCount = justificaciones.filter((j) => j.estado === "Pendiente").length;
 
   return (
     <>
-      <main className="max-w-[1280px] mx-auto p-4 lg:p-8 space-y-8">
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+      <main className="max-w-[1280px] mx-auto px-4 md:px-8 py-8 space-y-6">
+        {/* Header */}
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
-            <span className="text-[#00288e] font-semibold text-xs uppercase tracking-wider">
-              Control de Eventos
-            </span>
-            <h2 className="text-3xl font-bold mt-1">Registro de Asistencia</h2>
-
-            {/* Quorum Bar & Pre-Quorum Badge */}
-            <div className="flex flex-wrap items-center gap-3 mt-3">
-              <div className="flex items-center gap-4 bg-[#1e40af]/10 border border-[#00288e]/20 rounded-full px-4 py-1 w-fit">
-                <div className="flex items-center gap-1">
-                  <span className="font-bold text-[#00288e]">
-                    {quorumPercentage}%
-                  </span>
-                  <span className="text-xs text-[#444653]">Quorum en Sala</span>
-                </div>
-                <div className="w-24 bg-[#e0e3e5] rounded-full h-1.5 overflow-hidden">
-                  <div
-                    className="bg-[#00288e] h-full transition-all duration-300"
-                    style={{ width: `${quorumPercentage}%` }}
-                  ></div>
-                </div>
-                <span className="text-xs text-[#444653] font-medium">
-                  {presentCount} de {totalRegistered}
-                </span>
-              </div>
-
-              {preQuorum && (
-                <div className="flex items-center gap-2 bg-emerald-50 border border-emerald-200 rounded-full px-3.5 py-1 text-xs text-emerald-800 font-semibold shadow-xs">
-                  <span className="material-symbols-outlined text-sm text-emerald-600">how_to_reg</span>
-                  <span>Pre-Quórum Web: <strong>{preQuorum.confirmados}</strong> confirmados ({preQuorum.porcentaje}%)</span>
-                </div>
-              )}
+            <div className="flex items-center gap-1.5 text-xs text-[#444653] mb-1">
+              <span>Control de Eventos</span>
+              <span className="material-symbols-outlined text-[16px]">chevron_right</span>
+              <span className="text-[#00288e] font-semibold">Asistencias</span>
             </div>
-
-            <p className="text-[#444653] text-base mt-2">
-              Seleccione una asamblea para registrar la asistencia de los
-              vecinos y gestionar el quorum legal.
+            <h1 className="text-3xl font-bold text-[#191c1e]">Registro de Asistencia</h1>
+            <p className="text-sm md:text-base text-[#444653] mt-1">
+              Toma de lista rápida por asamblea, control de quórum legal y gestión de licencias.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+
+          <div className="flex flex-wrap items-center gap-3 shrink-0">
             <button
+              type="button"
               onClick={() => setIsJustificacionesModalOpen(true)}
-              className="flex items-center gap-2 bg-[#00288e] text-white font-semibold text-sm px-5 py-3 rounded-lg shadow-sm hover:brightness-110 active:scale-95 transition-all cursor-pointer relative"
+              className="flex items-center gap-2 bg-[#1e40af] hover:bg-[#00288e] text-white font-semibold text-sm px-5 py-3 rounded-xl shadow-sm transition-all active:scale-95 cursor-pointer"
             >
-              <span className="material-symbols-outlined">medical_information</span>
-              Bandeja de Licencias
-              {justificaciones.filter((j) => j.estado === "Pendiente").length > 0 && (
-                <span className="bg-amber-400 text-amber-950 text-xs font-black px-2 py-0.5 rounded-full shadow-xs">
-                  {justificaciones.filter((j) => j.estado === "Pendiente").length}
+              <span className="material-symbols-outlined text-[20px]">medical_information</span>
+              <span>Bandeja de Licencias</span>
+              {pendingLicenciasCount > 0 && (
+                <span className="bg-amber-400 text-amber-950 text-xs font-black px-2 py-0.5 rounded-full">
+                  {pendingLicenciasCount}
                 </span>
               )}
             </button>
             <button
+              type="button"
               onClick={() => setIsFinesModalOpen(true)}
-              className="flex items-center gap-2 bg-[#ba1a1a] text-white font-semibold text-sm px-6 py-3 rounded-lg shadow-sm hover:brightness-110 active:scale-95 transition-all cursor-pointer"
+              className="flex items-center gap-2 bg-[#ba1a1a] hover:bg-[#93000a] text-white font-semibold text-sm px-5 py-3 rounded-xl shadow-sm transition-all active:scale-95 cursor-pointer"
             >
-              <span className="material-symbols-outlined">gavel</span>
-              Generar Multas Automáticas
+              <span className="material-symbols-outlined text-[20px]">gavel</span>
+              <span>Generar Multas</span>
             </button>
           </div>
         </div>
 
-        {/* Section List */}
-        <section className="bg-white border border-[#c4c5d5] rounded-xl overflow-hidden shadow-sm flex flex-col">
-          <div className="p-6 border-b border-[#c4c5d5] flex flex-col md:flex-row md:items-center justify-between gap-4 sticky top-0 bg-white z-20">
-            <div className="w-full md:w-1/2">
-              <h3 className="text-lg font-semibold mb-2">
-                Listado de Asistencia
-              </h3>
-              <div className="flex flex-col gap-2 bg-[#f2f4f6] p-4 rounded-xl border border-[#00288e]/20">
-                <label className="text-xs font-medium text-[#444653]">
-                  Seleccionar Asamblea Creada
-                </label>
-                <div className="relative">
+        {/* 3 Tarjetas Resumen */}
+        <section className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          <div className="bg-white border border-[#c4c5d5] rounded-2xl p-6 shadow-sm flex flex-col justify-between">
+            <div className="flex items-center justify-between">
+              <span className="text-sm font-semibold text-[#444653]">Quórum en sala</span>
+              <div className="w-10 h-10 rounded-xl bg-[#6cf8bb] text-[#005236] flex items-center justify-center">
+                <span className="material-symbols-outlined">groups</span>
+              </div>
+            </div>
+            <div className="mt-4">
+              <div className="flex items-baseline justify-between">
+                <span className="text-3xl font-bold text-[#191c1e]">
+                  {presentCount} <span className="text-base font-medium text-[#444653]">/ {totalRegistered}</span>
+                </span>
+                <span
+                  className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${
+                    hasLegalQuorum
+                      ? "bg-[#DCFCE7] text-[#166534]"
+                      : "bg-amber-100 text-amber-900"
+                  }`}
+                >
+                  {quorumPercentage}% {hasLegalQuorum ? "· Quórum legal" : "· Falta quórum"}
+                </span>
+              </div>
+              <div className="w-full bg-[#e0e3e5] rounded-full h-2 mt-3 overflow-hidden">
+                <div
+                  className={`h-full transition-all duration-300 ${
+                    hasLegalQuorum ? "bg-[#006c49]" : "bg-[#1e40af]"
+                  }`}
+                  style={{ width: `${quorumPercentage}%` }}
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="bg-white border border-[#c4c5d5] rounded-2xl p-6 shadow-sm flex flex-col justify-between">
+            <div className="flex items-center justify-between">
+              <span className="text-sm font-semibold text-[#444653]">Ausentes (sin licencia)</span>
+              <div className="w-10 h-10 rounded-xl bg-[#ffdad6] text-[#93000a] flex items-center justify-center">
+                <span className="material-symbols-outlined">person_off</span>
+              </div>
+            </div>
+            <div className="mt-4">
+              <div className="text-3xl font-bold text-[#ba1a1a]">{absentCount}</div>
+              <div className="text-xs text-[#444653] mt-1 flex items-center gap-1">
+                <span className="material-symbols-outlined text-[16px]">gavel</span>
+                <span>
+                  {montoMultaEstatuto !== null
+                    ? `Multa estatutaria activa: Bs. ${montoMultaEstatuto.toFixed(2)}`
+                    : "Multa por inasistencia inactiva en Estatuto"}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="bg-white border border-[#c4c5d5] rounded-2xl p-6 shadow-sm flex flex-col justify-between">
+            <div className="flex items-center justify-between">
+              <span className="text-sm font-semibold text-[#444653]">Licencias y Pre-Quórum</span>
+              <div className="w-10 h-10 rounded-xl bg-[#dde1ff] text-[#173bab] flex items-center justify-center">
+                <span className="material-symbols-outlined">how_to_reg</span>
+              </div>
+            </div>
+            <div className="mt-4">
+              <div className="text-3xl font-bold text-[#00288e]">{justifiedCount}</div>
+              <div className="text-xs text-[#006c49] mt-1 flex items-center gap-1">
+                <span className="material-symbols-outlined text-[16px]">verified</span>
+                <span>
+                  {preQuorum
+                    ? `Pre-Quórum Web: ${preQuorum.confirmados} confirmados (${preQuorum.porcentaje}%)`
+                    : "Licencias justificadas"}
+                </span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Controles + Lista de Asistencia */}
+        <section className="bg-white border border-[#c4c5d5] rounded-2xl shadow-sm overflow-hidden">
+          <div className="p-5 border-b border-[#c4c5d5] space-y-4">
+            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+              <div className="flex flex-col sm:flex-row gap-4 flex-1">
+                <div className="flex flex-col gap-1 min-w-[240px] flex-1 max-w-md">
+                  <label className="text-xs font-semibold text-[#191c1e]">
+                    Asamblea seleccionada
+                  </label>
                   {isLoadingEvents ? (
-                    <div className="p-3 text-sm text-[#444653]">
-                      Cargando asambleas...
-                    </div>
+                    <div className="px-3 py-2 text-sm text-[#444653]">Cargando asambleas...</div>
                   ) : events.length === 0 ? (
-                    <div className="p-3 text-sm text-[#ba1a1a]">
+                    <div className="px-3 py-2 text-sm text-[#ba1a1a]">
                       No hay asambleas registradas.
                     </div>
                   ) : (
                     <select
                       value={selectedEvent}
                       onChange={(e) => setSelectedEvent(e.target.value)}
-                      className="w-full p-3 bg-[#f2f4f6] border border-[#c4c5d5] rounded-lg text-sm appearance-none cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#00288e]/20 transition-all"
+                      className="rounded-xl border border-[#c4c5d5] bg-white px-3 py-2 text-sm text-[#191c1e] focus:border-[#00288e] outline-none cursor-pointer"
                     >
                       {events.map((ev) => (
                         <option key={ev.id} value={ev.id}>
@@ -365,70 +467,113 @@ export default function AttendancePage() {
                       ))}
                     </select>
                   )}
-                  <div className="absolute inset-y-0 right-0 flex items-center px-3 pointer-events-none text-[#444653]">
-                    <span className="material-symbols-outlined">
-                      expand_more
-                    </span>
-                  </div>
                 </div>
+
+                <div className="flex flex-col gap-1 flex-1 max-w-sm">
+                  <label className="text-xs font-semibold text-[#191c1e]">Buscar vecino</label>
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Nombre, manzano o lote..."
+                    className="rounded-xl border border-[#c4c5d5] bg-white px-3 py-2 text-sm text-[#191c1e] focus:border-[#00288e] outline-none"
+                  />
+                </div>
+              </div>
+
+              {/* Acciones rápidas de pase de lista */}
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={isBulkSaving || isLoading || attendanceList.length === 0}
+                  onClick={() => handleBulkAction("present")}
+                  className="px-3.5 py-2 rounded-xl border border-[#006c49] text-[#006c49] hover:bg-[#006c49] hover:text-white text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  <span className="material-symbols-outlined text-[16px]">done_all</span>
+                  Todos presentes
+                </button>
+                <button
+                  type="button"
+                  disabled={isBulkSaving || isLoading || attendanceList.length === 0}
+                  onClick={() => handleBulkAction("absent")}
+                  className="px-3.5 py-2 rounded-xl border border-[#ba1a1a]/60 text-[#ba1a1a] hover:bg-[#ba1a1a] hover:text-white text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  <span className="material-symbols-outlined text-[16px]">person_off</span>
+                  Restantes ausentes
+                </button>
               </div>
             </div>
 
-            <div className="flex items-center bg-[#f2f4f6] rounded-lg px-4 py-2 border border-[#c4c5d5] w-full md:w-64">
-              <span className="material-symbols-outlined text-[#444653] text-sm mr-2">
-                search
+            {/* Pestañas de filtro rápido por estado */}
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <div className="flex flex-wrap items-center gap-2">
+                {(
+                  [
+                    { key: "all", label: `Todos (${totalRegistered})` },
+                    { key: "present", label: `Presentes (${presentCount})` },
+                    { key: "absent", label: `Ausentes (${absentCount})` },
+                    { key: "justified", label: `Licencias (${justifiedCount})` },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    onClick={() => setStatusFilter(tab.key)}
+                    className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                      statusFilter === tab.key
+                        ? "bg-[#1e40af] text-white shadow-xs"
+                        : "bg-[#f2f4f6] text-[#444653] hover:bg-[#e6e8ea]"
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+              <span className="text-xs font-medium text-[#444653]">
+                Mostrando <strong className="text-[#191c1e]">{filteredNeighbors.length}</strong> de {totalRegistered} vecinos
               </span>
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="bg-transparent border-none focus:ring-0 text-sm w-full outline-none"
-                placeholder="Filtrar por nombre o casa..."
-              />
             </div>
           </div>
 
-          {/* Tabla de Asistencia */}
+          {/* Tabla con botones segmentados de asistencia */}
           <div className="overflow-x-auto">
             {isLoading ? (
-              <div className="p-8 text-center text-[#444653] font-medium">
+              <div className="p-10 text-center text-sm text-[#444653]">
                 Cargando registros de asistencia...
               </div>
             ) : filteredNeighbors.length === 0 ? (
-              <div className="p-8 text-center text-[#444653]">
-                No se encontraron registros de vecinos para esta asamblea.
+              <div className="p-10 text-center text-sm text-[#444653]">
+                No se encontraron vecinos para los filtros seleccionados.
               </div>
             ) : (
               <table className="w-full text-left border-collapse">
-                <thead className="bg-[#f2f4f6] text-[#444653] sticky top-0 z-10">
-                  <tr>
-                    <th className="px-6 py-4 font-semibold text-sm">
-                      Vecino / Propiedad
-                    </th>
-                    <th className="px-4 py-4 font-semibold text-sm text-center">
-                      Presente
-                    </th>
-                    <th className="px-4 py-4 font-semibold text-sm text-center">
-                      Ausente
-                    </th>
-                    <th className="px-4 py-4 font-semibold text-sm text-center">
-                      Licencia
-                    </th>
+                <thead>
+                  <tr className="bg-[#f2f4f6] border-b border-[#c4c5d5] text-[11px] font-bold uppercase tracking-wider text-[#444653]">
+                    <th className="px-5 py-3.5">Vecino / Propiedad</th>
+                    <th className="px-5 py-3.5 text-right">Registrar Asistencia</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#c4c5d5]">
+                <tbody className="divide-y divide-[#e0e3e5]">
                   {filteredNeighbors.map((neighbor) => (
                     <tr
                       key={neighbor.id}
-                      className="hover:bg-[#f2f4f6] transition-colors"
+                      className="hover:bg-[#f7f9fb] transition-colors"
                     >
-                      <td className="px-6 py-4">
-                        <div className="flex items-center gap-4">
-                          <div className="w-10 h-10 rounded-full bg-[#eceef0] flex items-center justify-center text-[#00288e] font-bold">
+                      <td className="px-5 py-3.5">
+                        <div className="flex items-center gap-3.5">
+                          <div
+                            className={`w-10 h-10 rounded-full flex items-center justify-center font-bold text-sm shrink-0 ${
+                              neighbor.status === "present"
+                                ? "bg-[#DCFCE7] text-[#166534]"
+                                : neighbor.status === "justified"
+                                ? "bg-[#dde1ff] text-[#00288e]"
+                                : "bg-[#FEE2E2] text-[#ba1a1a]"
+                            }`}
+                          >
                             {neighbor.initials}
                           </div>
                           <div>
-                            <p className="font-semibold text-sm">
+                            <p className="font-semibold text-sm text-[#191c1e]">
                               {neighbor.name}
                             </p>
                             <p className="text-xs text-[#444653]">
@@ -437,51 +582,57 @@ export default function AttendancePage() {
                           </div>
                         </div>
                       </td>
-                      <td className="px-4 py-4 text-center">
-                        <input
-                          type="radio"
-                          name={`att_${neighbor.id}`}
-                          checked={neighbor.status === "present"}
-                          onChange={() =>
-                            handleStatusChange(neighbor.id, "present")
-                          }
-                          className="w-6 h-6 text-[#006c49] focus:ring-[#006c49] border-[#c4c5d5] rounded-full cursor-pointer"
-                        />
-                      </td>
-                      <td className="px-4 py-4 text-center">
-                        <input
-                          type="radio"
-                          name={`att_${neighbor.id}`}
-                          checked={neighbor.status === "absent"}
-                          onChange={() =>
-                            handleStatusChange(neighbor.id, "absent")
-                          }
-                          className="w-6 h-6 text-[#ba1a1a] focus:ring-[#ba1a1a] border-[#c4c5d5] rounded-full cursor-pointer"
-                        />
-                      </td>
-                      <td className="px-4 py-4 text-center">
-                        <input
-                          type="radio"
-                          name={`att_${neighbor.id}`}
-                          checked={neighbor.status === "justified"}
-                          onChange={() =>
-                            handleStatusChange(neighbor.id, "justified")
-                          }
-                          className="w-6 h-6 text-[#00288e] focus:ring-[#00288e] border-[#c4c5d5] rounded-full cursor-pointer"
-                        />
+                      <td className="px-5 py-3.5 text-right">
+                        <div className="inline-flex items-center bg-[#f2f4f6] p-1 rounded-xl border border-[#c4c5d5]/70 gap-1">
+                          <button
+                            type="button"
+                            onClick={() => handleStatusChange(neighbor.id, "present")}
+                            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
+                              neighbor.status === "present"
+                                ? "bg-[#006c49] text-white shadow-xs"
+                                : "text-[#444653] hover:bg-white"
+                            }`}
+                          >
+                            <span className="material-symbols-outlined text-[16px]">
+                              check_circle
+                            </span>
+                            Presente
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleStatusChange(neighbor.id, "absent")}
+                            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
+                              neighbor.status === "absent"
+                                ? "bg-[#ba1a1a] text-white shadow-xs"
+                                : "text-[#444653] hover:bg-white"
+                            }`}
+                          >
+                            <span className="material-symbols-outlined text-[16px]">
+                              cancel
+                            </span>
+                            Ausente
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleStatusChange(neighbor.id, "justified")}
+                            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
+                              neighbor.status === "justified"
+                                ? "bg-[#1e40af] text-white shadow-xs"
+                                : "text-[#444653] hover:bg-white"
+                            }`}
+                          >
+                            <span className="material-symbols-outlined text-[16px]">
+                              medical_information
+                            </span>
+                            Licencia
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             )}
-          </div>
-
-          <div className="p-6 bg-[#f2f4f6] border-t border-[#c4c5d5] flex justify-between items-center">
-            <span className="text-[#444653] text-xs font-medium">
-              Mostrando {filteredNeighbors.length} de {attendanceList.length}{" "}
-              registros
-            </span>
           </div>
         </section>
       </main>
@@ -491,30 +642,36 @@ export default function AttendancePage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
           <div className="bg-white rounded-2xl max-w-md w-full p-8 shadow-xl">
             <div className="flex items-center gap-2 text-[#ba1a1a] mb-4">
-              <span className="material-symbols-outlined text-4xl">
-                warning
-              </span>
+              <span className="material-symbols-outlined text-4xl">warning</span>
               <h3 className="text-xl font-semibold">¿Generar Multas?</h3>
             </div>
-            <p className="text-[#444653] text-sm mb-6">
-              Esta acción aplicará una multa automática de{" "}
-              <strong className="text-[#ba1a1a]">
-                Bs. {montoMultaEstatuto.toFixed(2)}
-              </strong>{" "}
-              (según el Estatuto vigente) a todos los vecinos marcados como
-              &quot;Ausente&quot; sin licencia en esta asamblea. ¿Desea
-              continuar?
-            </p>
+            {montoMultaEstatuto !== null ? (
+              <p className="text-[#444653] text-sm mb-6">
+                Esta acción aplicará una multa automática de{" "}
+                <strong className="text-[#ba1a1a]">
+                  Bs. {montoMultaEstatuto.toFixed(2)}
+                </strong>{" "}
+                (según el Estatuto vigente) a todos los vecinos marcados como
+                &quot;Ausente&quot; sin licencia en esta asamblea. ¿Desea continuar?
+              </p>
+            ) : (
+              <p className="text-[#93000a] bg-[#ffdad6]/50 border border-[#ba1a1a]/30 rounded-xl p-3 text-sm mb-6">
+                La multa por inasistencia a asamblea está <strong>Inactiva</strong> en el módulo{" "}
+                <strong>Estatuto</strong>. Actívala primero en <em>Estatuto → Multas</em> para poder
+                aplicar sanciones automáticas.
+              </p>
+            )}
             <div className="flex flex-col gap-2">
               <button
                 onClick={handleGenerateFines}
-                className="w-full bg-[#ba1a1a] text-white font-semibold text-sm py-3 rounded-lg shadow-sm hover:brightness-110 active:scale-95 transition-all"
+                disabled={montoMultaEstatuto === null}
+                className="w-full bg-[#ba1a1a] text-white font-semibold text-sm py-3 rounded-lg shadow-sm hover:brightness-110 active:scale-95 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 Confirmar y Aplicar Multas
               </button>
               <button
                 onClick={() => setIsFinesModalOpen(false)}
-                className="w-full bg-[#e6e8ea] text-[#444653] font-semibold text-sm py-3 rounded-lg hover:bg-[#e0e3e5] transition-all"
+                className="w-full bg-[#e6e8ea] text-[#444653] font-semibold text-sm py-3 rounded-lg hover:bg-[#e0e3e5] transition-all cursor-pointer"
               >
                 Cancelar
               </button>
@@ -539,7 +696,7 @@ export default function AttendancePage() {
               </div>
               <button
                 onClick={() => setIsJustificacionesModalOpen(false)}
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
               >
                 <span className="material-symbols-outlined">close</span>
               </button>
@@ -596,7 +753,7 @@ export default function AttendancePage() {
                         <button
                           type="button"
                           onClick={() => setPreviewDocModal(j.documento_url || null)}
-                          className="flex items-center gap-1.5 text-xs font-semibold text-[#00288e] hover:underline"
+                          className="flex items-center gap-1.5 text-xs font-semibold text-[#00288e] hover:underline cursor-pointer"
                         >
                           <span className="material-symbols-outlined text-sm">attachment</span>
                           Ver Documento de Respaldo
@@ -609,13 +766,13 @@ export default function AttendancePage() {
                         <div className="flex items-center gap-2 ml-auto">
                           <button
                             onClick={() => handleResolverJustificacion(j.id, "Rechazada")}
-                            className="px-3 py-1.5 rounded-lg text-xs font-bold text-[#ba1a1a] border border-[#ba1a1a]/40 hover:bg-[#FEE2E2] transition-colors"
+                            className="px-3 py-1.5 rounded-lg text-xs font-bold text-[#ba1a1a] border border-[#ba1a1a]/40 hover:bg-[#FEE2E2] transition-colors cursor-pointer"
                           >
                             Rechazar
                           </button>
                           <button
                             onClick={() => handleResolverJustificacion(j.id, "Aprobada")}
-                            className="px-3.5 py-1.5 rounded-lg text-xs font-bold text-white bg-[#006c49] hover:brightness-110 shadow-xs transition-colors flex items-center gap-1"
+                            className="px-3.5 py-1.5 rounded-lg text-xs font-bold text-white bg-[#006c49] hover:brightness-110 shadow-xs transition-colors flex items-center gap-1 cursor-pointer"
                           >
                             <span className="material-symbols-outlined text-xs">check</span>
                             Aprobar Licencia
@@ -631,7 +788,7 @@ export default function AttendancePage() {
             <div className="mt-6 pt-4 border-t border-slate-200 flex justify-end">
               <button
                 onClick={() => setIsJustificacionesModalOpen(false)}
-                className="px-5 py-2 rounded-xl text-sm font-semibold text-slate-600 border border-slate-300 hover:bg-slate-100 transition-colors"
+                className="px-5 py-2 rounded-xl text-sm font-semibold text-slate-600 border border-slate-300 hover:bg-slate-100 transition-colors cursor-pointer"
               >
                 Cerrar
               </button>
@@ -648,7 +805,7 @@ export default function AttendancePage() {
               <h4 className="font-bold text-sm text-slate-900">Respaldo de Justificación</h4>
               <button
                 onClick={() => setPreviewDocModal(null)}
-                className="p-1 text-slate-400 hover:text-slate-800"
+                className="p-1 text-slate-400 hover:text-slate-800 cursor-pointer"
               >
                 <span className="material-symbols-outlined">close</span>
               </button>
@@ -663,7 +820,7 @@ export default function AttendancePage() {
             <div className="mt-4 flex justify-end">
               <button
                 onClick={() => setPreviewDocModal(null)}
-                className="px-4 py-1.5 bg-[#00288e] text-white rounded-lg text-xs font-bold"
+                className="px-4 py-1.5 bg-[#00288e] text-white rounded-lg text-xs font-bold cursor-pointer"
               >
                 Cerrar Vista Previa
               </button>

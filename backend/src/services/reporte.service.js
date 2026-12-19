@@ -191,6 +191,7 @@ class ReporteService {
           COUNT(*)::int AS total_vecinos,
           COUNT(*) FILTER (WHERE saldo > 0 OR estado_cuenta = 'Con saldo pendiente')::int AS vecinos_mora
         FROM vecinos
+        WHERE COALESCE(cargo, '') <> 'SuperAdmin'
       `),
       pool.query(`
         SELECT TO_CHAR(fecha, 'YYYY-MM') AS mes, COALESCE(SUM(monto), 0)::numeric(12,2) AS total

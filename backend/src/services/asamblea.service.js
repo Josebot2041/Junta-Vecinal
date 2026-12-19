@@ -65,7 +65,9 @@ class AsambleaService {
       `SELECT COUNT(*)::int AS confirmados FROM confirmaciones_asamblea WHERE asamblea_id = $1`,
       [asambleaId]
     );
-    const totalRes = await db.query(`SELECT COUNT(*)::int AS total FROM vecinos`);
+    const totalRes = await db.query(
+      `SELECT COUNT(*)::int AS total FROM vecinos WHERE COALESCE(cargo, '') <> 'SuperAdmin'`
+    );
     
     let yaConfirmado = false;
     if (vecinoId) {
