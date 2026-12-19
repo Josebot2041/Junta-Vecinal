@@ -30,8 +30,37 @@ export async function apiFetch(
     }
   }
 
-  return fetch(url, {
+  const response = await fetch(url, {
     ...options,
     headers,
   });
+
+  if (
+    typeof window !== "undefined" &&
+    response.status === 403 &&
+    !endpoint.includes("/auth/login") &&
+    !endpoint.includes("/solicitudes?estado=Pendiente")
+  ) {
+    try {
+      const cloned = response.clone();
+      const data = await cloned.json().catch(() => null);
+      const msg =
+        data?.message ||
+        data?.error ||
+        "No tienes permiso para realizar esta acción.";
+      window.__showAlertModal?.({
+        type: "permission",
+        title: "Sin permiso para realizar esta acción",
+        message: msg,
+      });
+    } catch {
+      window.__showAlertModal?.({
+        type: "permission",
+        title: "Sin permiso para realizar esta acción",
+        message: "No tienes permiso para realizar esta acción.",
+      });
+    }
+  }
+
+  return response;
 }

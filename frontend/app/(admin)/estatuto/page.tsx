@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { apiFetch } from "@/lib/api";
+import { useModal } from "@/components/ModalProvider";
 
 interface TipoCuota {
   id: number;
@@ -24,6 +25,7 @@ interface TipoMulta {
 }
 
 export default function EstatutoPage() {
+  const { showConfirm } = useModal();
   const [activeTab, setActiveTab] = useState<"cuotas" | "multas">("cuotas");
   const [searchTerm, setSearchTerm] = useState("");
   const [cuotas, setCuotas] = useState<TipoCuota[]>([]);
@@ -138,7 +140,13 @@ export default function EstatutoPage() {
   };
 
   const handleDeleteCuota = async (c: TipoCuota) => {
-    if (!confirm(`¿Eliminar el tipo de cuota "${c.tipo}" (Bs. ${Number(c.monto).toFixed(2)})?`)) return;
+    const ok = await showConfirm({
+      title: "Eliminar tipo de cuota",
+      message: `¿Eliminar el tipo de cuota "${c.tipo}" (Bs. ${Number(c.monto).toFixed(2)})?`,
+      confirmText: "Eliminar",
+      danger: true,
+    });
+    if (!ok) return;
     try {
       const res = await apiFetch(`/estatuto/cuotas/${c.id}`, { method: "DELETE" });
       if (res.ok) {
@@ -216,7 +224,13 @@ export default function EstatutoPage() {
   };
 
   const handleDeleteMulta = async (m: TipoMulta) => {
-    if (!confirm(`¿Eliminar la multa "${m.causal}"?`)) return;
+    const ok = await showConfirm({
+      title: "Eliminar multa",
+      message: `¿Eliminar la multa "${m.causal}"?`,
+      confirmText: "Eliminar",
+      danger: true,
+    });
+    if (!ok) return;
     try {
       const res = await apiFetch(`/estatuto/multas/${m.id}`, { method: "DELETE" });
       if (res.ok) {

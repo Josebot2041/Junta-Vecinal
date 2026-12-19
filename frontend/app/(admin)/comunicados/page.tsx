@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef } from "react";
 import { apiFetch } from "@/lib/api";
+import { useModal } from "@/components/ModalProvider";
 
 interface Comunicado {
   id: number;
@@ -27,6 +28,7 @@ const CATEGORIAS = [
 ];
 
 export default function ComunicadosPage() {
+  const { showConfirm } = useModal();
   const [comunicados, setComunicados] = useState<Comunicado[]>([]);
   const [loading, setLoading] = useState(true);
   const [filtroCategoria, setFiltroCategoria] = useState("Todos");
@@ -173,8 +175,13 @@ export default function ComunicadosPage() {
   };
 
   const handleDelete = async (id: number, titulo: string) => {
-    if (!confirm(`¿Seguro que desea eliminar el comunicado:\n"${titulo}"?`))
-      return;
+    const ok = await showConfirm({
+      title: "Eliminar comunicado",
+      message: `¿Seguro que desea eliminar el comunicado:\n"${titulo}"?`,
+      confirmText: "Eliminar",
+      danger: true,
+    });
+    if (!ok) return;
     try {
       const res = await apiFetch(`/comunicados/${id}`, {
         method: "DELETE",

@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { apiFetch } from "@/lib/api";
+import { useModal } from "@/components/ModalProvider";
 
 interface Asignacion {
   vecino_id: number;
@@ -38,6 +39,7 @@ interface AsambleaOption {
 }
 
 export default function AdminTareasPage() {
+  const { showConfirm } = useModal();
   const [tareas, setTareas] = useState<Tarea[]>([]);
   const [vecinos, setVecinos] = useState<VecinoOption[]>([]);
   const [asambleas, setAsambleas] = useState<AsambleaOption[]>([]);
@@ -155,7 +157,13 @@ export default function AdminTareasPage() {
   };
 
   const handleDeleteTarea = async (t: Tarea) => {
-    if (!confirm(`¿Eliminar la tarea "${t.titulo}"?`)) return;
+    const ok = await showConfirm({
+      title: "Eliminar tarea",
+      message: `¿Eliminar la tarea "${t.titulo}"?`,
+      confirmText: "Eliminar",
+      danger: true,
+    });
+    if (!ok) return;
     try {
       const res = await apiFetch(`/tareas/${t.id}`, { method: "DELETE" });
       if (res.ok) {
@@ -193,7 +201,12 @@ export default function AdminTareasPage() {
   // Marca todos los responsables pendientes como Cumplida
   const handleMarcarTareaCumplida = async (t: Tarea) => {
     if (t.asignaciones.length === 0) return;
-    if (!confirm(`¿Marcar como Cumplida para los ${t.asignaciones.length} responsables de "${t.titulo}"?`)) return;
+    const ok = await showConfirm({
+      title: "Confirmar cumplimiento",
+      message: `¿Marcar como Cumplida para los ${t.asignaciones.length} responsables de "${t.titulo}"?`,
+      confirmText: "Marcar cumplida",
+    });
+    if (!ok) return;
     for (const a of t.asignaciones) {
       if (a.estado !== "Cumplida") {
         await apiFetch(`/tareas/${t.id}/asignaciones/${a.vecino_id}`, {

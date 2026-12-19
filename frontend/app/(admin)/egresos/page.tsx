@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef } from "react";
 import { apiFetch } from "@/lib/api";
+import { useModal } from "@/components/ModalProvider";
 
 interface Egreso {
   id: number;
@@ -22,6 +23,7 @@ interface ResumenEgresos {
 }
 
 export default function AdminEgresosPage() {
+  const { showConfirm } = useModal();
   const [egresos, setEgresos] = useState<Egreso[]>([]);
   const [resumen, setResumen] = useState<ResumenEgresos>({
     totalIngresos: 0,
@@ -171,7 +173,13 @@ export default function AdminEgresosPage() {
   };
 
   const handleDelete = async (eg: Egreso) => {
-    if (!confirm(`¿Eliminar el egreso "${eg.concepto}" (Bs. ${Number(eg.monto).toFixed(2)})?`)) return;
+    const ok = await showConfirm({
+      title: "Eliminar egreso",
+      message: `¿Eliminar el egreso "${eg.concepto}" (Bs. ${Number(eg.monto).toFixed(2)})?`,
+      confirmText: "Eliminar",
+      danger: true,
+    });
+    if (!ok) return;
     try {
       const res = await apiFetch(`/egresos/${eg.id}`, { method: "DELETE" });
       if (res.ok) {

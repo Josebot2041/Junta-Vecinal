@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { apiFetch } from "@/lib/api";
+import { useModal } from "@/components/ModalProvider";
 
 interface VecinoItem {
   id: number | string;
@@ -64,6 +65,7 @@ function mapVecino(vecino: any): VecinoItem {
 }
 
 export default function DashboardVecinosPage() {
+  const { showConfirm } = useModal();
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedManzano, setSelectedManzano] = useState("Todas las Manzanas");
@@ -161,7 +163,13 @@ export default function DashboardVecinosPage() {
   };
 
   const handleDeleteVecino = async (vecino: VecinoItem) => {
-    if (!confirm(`¿Seguro que desea eliminar a ${vecino.nombre}?\nEsta acción también eliminará sus pagos y asistencias.`)) return;
+    const ok = await showConfirm({
+      title: "Eliminar vecino",
+      message: `¿Seguro que desea eliminar a ${vecino.nombre}?\nEsta acción también eliminará sus pagos y asistencias.`,
+      confirmText: "Eliminar",
+      danger: true,
+    });
+    if (!ok) return;
     try {
       const response = await apiFetch(`/vecinos/${vecino.id}`, { method: "DELETE" });
       if (response.ok) {
