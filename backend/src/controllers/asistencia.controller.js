@@ -1,4 +1,5 @@
 const asistenciaService = require('../services/asistencia.service');
+const vecinoService = require('../services/vecino.service');
 
 const getAsistenciasByAsamblea = async (req, res) => {
   try {
@@ -39,7 +40,7 @@ const generateFines = async (req, res) => {
       return res.status(400).json({ error: 'El ID del evento es requerido' });
     }
 
-    const multasGeneradas = await asistenciaService.generateFines(eventId, monto || 50.00);
+    const multasGeneradas = await asistenciaService.generateFines(eventId, monto ?? null);
     res.json({
       message: `Se generaron ${multasGeneradas.length} multas con éxito.`,
       multas: multasGeneradas,
@@ -53,12 +54,23 @@ const generateFines = async (req, res) => {
 const solicitarJustificacion = async (req, res) => {
   try {
     const { asamblea_id, vecino_id, motivo, descripcion, documento_url } = req.body;
-    if (!asamblea_id || !vecino_id || !motivo) {
+    let targetVecinoId = vecino_id;
+    const rol = (req.user?.rol || '').toLowerCase();
+
+    if (rol === 'vecino') {
+      const propio = await vecinoService.getByCi(req.user?.ci);
+      if (!propio) {
+        return res.status(403).json({ error: 'No existe un vecino asociado a tu cuenta' });
+      }
+      targetVecinoId = propio.id;
+    }
+
+    if (!asamblea_id || !targetVecinoId || !motivo) {
       return res.status(400).json({ error: 'asamblea_id, vecino_id y motivo son requeridos' });
     }
     const nueva = await asistenciaService.crearJustificacion({
       asamblea_id,
-      vecino_id,
+      vecino_id: targetVecinoId,
       motivo,
       descripcion,
       documento_url

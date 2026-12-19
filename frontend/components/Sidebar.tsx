@@ -1,21 +1,46 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { apiFetch } from "@/lib/api";
 
 const navItems = [
-  { href: "/dashboard",   label: "Inicio",       icon: "dashboard" },
-  { href: "/vecinos",     label: "Vecinos",      icon: "group" },
-  { href: "/pagos",       label: "Pagos",        icon: "payments" },
+  { href: "/dashboard",            label: "Inicio",       icon: "dashboard" },
+  { href: "/vecinos",              label: "Vecinos",      icon: "group" },
+  { href: "/solicitudes",          label: "Solicitudes",  icon: "person_add" },
+  { href: "/pagos",                label: "Pagos",        icon: "payments" },
+  { href: "/egresos",     label: "Egresos",      icon: "receipt_long" },
+  { href: "/estatuto",    label: "Estatuto",     icon: "gavel" },
   { href: "/comunicados", label: "Comunicados",  icon: "campaign" },
   { href: "/asambleas",   label: "Asambleas",    icon: "event" },
   { href: "/asistencias", label: "Asistencias",  icon: "how_to_reg" },
-  { href: "/reportes",    label: "Reportes",     icon: "assessment" },
+  { href: "/tareas",               label: "Trabajos",     icon: "construction" },
+  { href: "/reportes",             label: "Reportes",     icon: "assessment" },
+  { href: "/configuracion/cargos", label: "Cargos",       icon: "admin_panel_settings" },
 ];
 
 export default function Sidebar() {
   const pathname = usePathname();
   const router = useRouter();
+  const [pendingCount, setPendingCount] = useState(0);
+
+  useEffect(() => {
+    const loadPending = async () => {
+      try {
+        const res = await apiFetch("/solicitudes?estado=Pendiente");
+        if (res.ok) {
+          const data = await res.json();
+          setPendingCount(Array.isArray(data.data) ? data.data.length : 0);
+        }
+      } catch {
+        // Silenciar si aún no tiene permisos o no está autenticado
+      }
+    };
+    loadPending();
+    window.addEventListener("solicitudes-updated", loadPending);
+    return () => window.removeEventListener("solicitudes-updated", loadPending);
+  }, [pathname]);
 
   const handleLogout = () => {
     localStorage.removeItem("token");
@@ -65,7 +90,12 @@ export default function Sidebar() {
               >
                 {icon}
               </span>
-              <span>{label}</span>
+              <span className="flex-1">{label}</span>
+              {href === "/solicitudes" && pendingCount > 0 && (
+                <span className="px-2 py-0.5 text-[11px] font-bold rounded-full bg-[#ba1a1a] text-white">
+                  {pendingCount}
+                </span>
+              )}
             </Link>
           );
         })}

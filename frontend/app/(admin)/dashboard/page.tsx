@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
+import { apiFetch } from "@/lib/api";
 
 interface Vecino {
   id: number;
@@ -38,16 +39,14 @@ export default function DashboardPage() {
   const [asambleas, setAsambleas] = useState<Evento[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api";
-
   useEffect(() => {
     const fetchData = async () => {
       try {
         setLoading(true);
         const [resVecinos, resPagos, resAsambleas] = await Promise.all([
-          fetch(`${API_URL}/vecinos`).catch(() => null),
-          fetch(`${API_URL}/pagos`).catch(() => null),
-          fetch(`${API_URL}/asambleas`).catch(() => null),
+          apiFetch("/vecinos").catch(() => null),
+          apiFetch("/pagos").catch(() => null),
+          apiFetch("/asambleas").catch(() => null),
         ]);
 
         if (resVecinos && resVecinos.ok) {
@@ -70,7 +69,7 @@ export default function DashboardPage() {
     };
 
     fetchData();
-  }, [API_URL]);
+  }, []);
 
   // Cálculos dinámicos
   const totalRecaudado = pagos

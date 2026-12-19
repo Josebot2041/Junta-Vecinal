@@ -1,5 +1,10 @@
 require('dotenv').config();
 
+if (!process.env.JWT_SECRET) {
+  console.error('❌ ERROR FATAL: La variable de entorno JWT_SECRET es obligatoria para iniciar el servidor.');
+  process.exit(1);
+}
+
 const express = require('express');
 const cors = require('cors');
 const routes = require('./routes');

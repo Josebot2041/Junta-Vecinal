@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
+import { apiFetch } from "@/lib/api";
 
 interface Vecino {
   id: number;
@@ -72,51 +73,37 @@ export default function VecinoDashboardPage() {
       try {
         setLoading(true);
 
-        const [resVecinos, resAsambleas, resComunicados] = await Promise.all([
-          fetch(`${API}/vecinos`).catch(() => null),
-          fetch(`${API}/asambleas`).catch(() => null),
-          fetch(`${API}/comunicados`).catch(() => null),
+        const [resPerfil, resAsambleas, resComunicados] = await Promise.all([
+          apiFetch("/vecinos/mi-perfil").catch(() => null),
+          apiFetch("/asambleas").catch(() => null),
+          apiFetch("/comunicados").catch(() => null),
         ]);
 
         let vecinoSeleccionado: Vecino | null = null;
 
-        if (resVecinos && resVecinos.ok) {
-          const dataVecinos: Vecino[] = await resVecinos.json();
-          setVecinos(dataVecinos);
-
-          // Determinar qué vecino mostrar según usuario autenticado en localStorage
-          const localUser = localStorage.getItem("user");
-          if (localUser) {
-            try {
-              const parsed = JSON.parse(localUser);
-              const found = dataVecinos.find(
-                (v) => String(v.ci) === String(parsed.ci)
-              );
-              vecinoSeleccionado = found || dataVecinos[0] || null;
-            } catch {
-              vecinoSeleccionado = dataVecinos[0] || null;
-            }
-          } else {
-            vecinoSeleccionado = dataVecinos[0] || null;
+        if (resPerfil && resPerfil.ok) {
+          const dataPerfil = await resPerfil.json();
+          if (dataPerfil?.vecino) {
+            vecinoSeleccionado = dataPerfil.vecino;
+            setVecinos([dataPerfil.vecino]);
+            setCurrentVecino(dataPerfil.vecino);
           }
-          setCurrentVecino(vecinoSeleccionado);
-        }
-
-        // Cargar pagos del vecino seleccionado
-        if (vecinoSeleccionado) {
-          const resHistorial = await fetch(
-            `${API}/vecinos/${vecinoSeleccionado.id}/historial`
-          ).catch(() => null);
-          if (resHistorial && resHistorial.ok) {
-            const dataHistorial = await resHistorial.json();
-            setPagos(dataHistorial.pagos || []);
-          }
+          setPagos(dataPerfil?.pagos || []);
         }
 
         if (resAsambleas && resAsambleas.ok) {
           const dataAsam = await resAsambleas.json();
           if (Array.isArray(dataAsam) && dataAsam.length > 0) {
             setAsamblea(dataAsam[0]);
+            if (vecinoSeleccionado) {
+              const resPreQuorum = await apiFetch(
+                `/asambleas/${dataAsam[0].id}/pre-quorum?vecino_id=${vecinoSeleccionado.id}`
+              ).catch(() => null);
+              if (resPreQuorum && resPreQuorum.ok) {
+                const pq = await resPreQuorum.json();
+                if (pq.yaConfirmado) setAsistenciaConfirmada(true);
+              }
+            }
           }
         }
 
@@ -134,16 +121,27 @@ export default function VecinoDashboardPage() {
     fetchData();
   }, []);
 
-  // Confirmar asistencia
-  const handleConfirmarAsistencia = () => {
-    if (asistenciaConfirmada) return;
+  // Confirmar asistencia real en base de datos
+  const handleConfirmarAsistencia = async () => {
+    if (asistenciaConfirmada || !asamblea || !currentVecino) return;
     setConfirmando(true);
-    setTimeout(() => {
+    try {
+      const res = await apiFetch(`/asambleas/${asamblea.id}/confirmar`, {
+        method: "POST",
+        body: JSON.stringify({ vecino_id: currentVecino.id }),
+      });
+      if (res.ok) {
+        setAsistenciaConfirmada(true);
+        setToastMessage("¡Asistencia confirmada exitosamente ante la directiva!");
+      } else {
+        setToastMessage("No se pudo confirmar la asistencia. Intenta nuevamente.");
+      }
+    } catch {
+      setToastMessage("Error de conexión al confirmar asistencia.");
+    } finally {
       setConfirmando(false);
-      setAsistenciaConfirmada(true);
-      setToastMessage("¡Asistencia confirmada exitosamente ante la directiva!");
       setTimeout(() => setToastMessage(null), 3500);
-    }, 1000);
+    }
   };
 
   // Imprimir Certificado de Paz y Salvo
@@ -536,65 +534,8 @@ export default function VecinoDashboardPage() {
           </div>
         </div>
 
-        {/* ── 5. PROYECTOS EN CURSO (6 cols) ── */}
-        <div className="md:col-span-6 bg-white border border-[#c4c5d5] rounded-2xl p-6 shadow-sm">
-          <div className="flex justify-between items-center mb-4">
-            <h4 className="font-bold text-[#191c1e] text-base flex items-center gap-1.5">
-              <span className="material-symbols-outlined text-[#00288e]">
-                construction
-              </span>
-              Proyectos de la OTB en Curso
-            </h4>
-            <span className="text-xs font-semibold text-[#00288e]">
-              Gestión 2026
-            </span>
-          </div>
-
-          <div className="space-y-4">
-            <div className="p-3.5 bg-[#f2f4f6] rounded-xl border border-[#c4c5d5]/40">
-              <div className="flex justify-between items-start mb-1.5">
-                <p className="text-xs font-bold text-[#191c1e]">
-                  Muro Perimetral y Enmallado Norte
-                </p>
-                <span className="text-xs font-extrabold text-[#00288e]">
-                  75%
-                </span>
-              </div>
-              <div className="w-full bg-[#e6e8ea] h-2 rounded-full overflow-hidden">
-                <div
-                  className="bg-[#00288e] h-full rounded-full transition-all duration-700"
-                  style={{ width: "75%" }}
-                ></div>
-              </div>
-              <p className="text-[11px] text-[#757684] mt-1.5">
-                Financiado con aportes extraordinarios de la OTB.
-              </p>
-            </div>
-
-            <div className="p-3.5 bg-[#f2f4f6] rounded-xl border border-[#c4c5d5]/40">
-              <div className="flex justify-between items-start mb-1.5">
-                <p className="text-xs font-bold text-[#191c1e]">
-                  Nueva Red de Cámaras de Vigilancia
-                </p>
-                <span className="text-xs font-extrabold text-[#00288e]">
-                  35%
-                </span>
-              </div>
-              <div className="w-full bg-[#e6e8ea] h-2 rounded-full overflow-hidden">
-                <div
-                  className="bg-[#00288e] h-full rounded-full transition-all duration-700"
-                  style={{ width: "35%" }}
-                ></div>
-              </div>
-              <p className="text-[11px] text-[#757684] mt-1.5">
-                Conectado con el Módulo Policial de la zona.
-              </p>
-            </div>
-          </div>
-        </div>
-
-        {/* ── 6. AVISOS DE ADMINISTRACIÓN (6 cols) ── */}
-        <div className="md:col-span-6 bg-white border border-[#c4c5d5] rounded-2xl p-6 shadow-sm">
+        {/* ── 5. AVISOS DE ADMINISTRACIÓN (12 cols) ── */}
+        <div className="md:col-span-12 bg-white border border-[#c4c5d5] rounded-2xl p-6 shadow-sm">
           <div className="flex justify-between items-center mb-4">
             <h4 className="font-bold text-[#191c1e] text-base flex items-center gap-1.5">
               <span className="material-symbols-outlined text-[#ba1a1a]">

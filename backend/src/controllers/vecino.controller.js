@@ -62,10 +62,37 @@ const vecinoController = {
     }
   },
 
+  // GET /api/vecinos/mi-perfil
+  async getMiPerfil(req, res) {
+    try {
+      const ci = req.user?.ci;
+      if (!ci) {
+        return res.status(403).json({ error: 'No se pudo identificar el CI del usuario' });
+      }
+      const perfil = await vecinoService.getMiPerfil(ci);
+      if (!perfil) {
+        return res.status(404).json({ error: 'No se encontró una ficha de vecino asociada a tu CI' });
+      }
+      return res.status(200).json(perfil);
+    } catch (error) {
+      console.error('Error al obtener perfil del vecino:', error);
+      return res.status(500).json({ error: 'Error interno del servidor' });
+    }
+  },
+
   // GET /api/vecinos/:id/historial
   async getHistorial(req, res) {
     try {
       const { id } = req.params;
+      const rol = (req.user?.rol || '').toLowerCase();
+
+      if (rol === 'vecino') {
+        const propio = await vecinoService.getByCi(req.user?.ci);
+        if (!propio || String(propio.id) !== String(id)) {
+          return res.status(403).json({ error: 'Acceso denegado: no puedes consultar el historial de otro vecino' });
+        }
+      }
+
       const historial = await vecinoService.getHistorialVecino(id);
       if (!historial) {
         return res.status(404).json({ error: 'Vecino no encontrado' });

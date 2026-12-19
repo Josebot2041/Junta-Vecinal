@@ -8,6 +8,8 @@ const navItems = [
   { href: "/vecino/pagos",       label: "Mis Pagos",   icon: "payments" },
   { href: "/vecino/comunicados", label: "Cartelera",   icon: "campaign" },
   { href: "/vecino/asambleas",   label: "Asambleas",   icon: "groups" },
+  { href: "/vecino/tareas",      label: "Mis Tareas",  icon: "construction" },
+  { href: "/vecino/rendicion",   label: "Rendición",   icon: "account_balance" },
 ];
 
 export default function VecinoSidebar() {

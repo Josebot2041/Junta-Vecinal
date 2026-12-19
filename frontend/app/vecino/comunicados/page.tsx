@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { apiFetch } from "@/lib/api";
 
 interface Comunicado {
   id: number;
@@ -59,7 +60,7 @@ export default function VecinoComunicadosPage() {
   const fetchComunicados = async () => {
     try {
       setLoading(true);
-      const res = await fetch(`${API}/comunicados`);
+      const res = await apiFetch("/comunicados");
       if (res.ok) {
         const data: Comunicado[] = await res.json();
         setComunicados(data);

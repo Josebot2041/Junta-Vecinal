@@ -8,6 +8,8 @@ const mobileNavItems = [
   { href: "/vecino/pagos",       label: "Pagos",       icon: "receipt_long" },
   { href: "/vecino/comunicados", label: "Avisos",      icon: "campaign" },
   { href: "/vecino/asambleas",   label: "Asambleas",   icon: "groups" },
+  { href: "/vecino/tareas",      label: "Mis Tareas",  icon: "construction" },
+  { href: "/vecino/rendicion",   label: "Rendición",   icon: "account_balance" },
 ];
 
 export default function VecinoNavbar() {
@@ -76,6 +78,26 @@ export default function VecinoNavbar() {
                 }`}
               >
                 Asambleas
+              </Link>
+              <Link
+                href="/vecino/tareas"
+                className={`py-1 transition-colors ${
+                  pathname === "/vecino/tareas"
+                    ? "text-[#00288e] border-b-2 border-[#00288e]"
+                    : "text-[#444653] hover:text-[#00288e]"
+                }`}
+              >
+                Mis Tareas
+              </Link>
+              <Link
+                href="/vecino/rendicion"
+                className={`py-1 transition-colors ${
+                  pathname === "/vecino/rendicion"
+                    ? "text-[#00288e] border-b-2 border-[#00288e]"
+                    : "text-[#444653] hover:text-[#00288e]"
+                }`}
+              >
+                Rendición
               </Link>
             </nav>
 

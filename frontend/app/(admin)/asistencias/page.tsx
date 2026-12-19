@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { apiFetch } from "@/lib/api";
 
 // Interfaces de Tipado
 interface NeighborAttendance {
@@ -8,7 +9,7 @@ interface NeighborAttendance {
   name: string;
   property: string;
   initials: string;
-  status: "present" | "absent" | "excused";
+  status: "present" | "absent" | "justified";
 }
 
 interface EventItem {
@@ -48,13 +49,12 @@ export default function AttendancePage() {
   } | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [isLoadingEvents, setIsLoadingEvents] = useState<boolean>(true);
-
-  const API_URL = "http://localhost:5000/api";
+  const [montoMultaEstatuto, setMontoMultaEstatuto] = useState<number>(30);
 
   // Cargar justificaciones
   const fetchJustificaciones = async () => {
     try {
-      const res = await fetch(`${API_URL}/asistencias/justificaciones`);
+      const res = await apiFetch("/asistencias/justificaciones");
       if (res.ok) {
         const data = await res.json();
         setJustificaciones(data);
@@ -68,7 +68,7 @@ export default function AttendancePage() {
   const fetchPreQuorum = async (asambleaId: string) => {
     if (!asambleaId) return;
     try {
-      const res = await fetch(`${API_URL}/asambleas/${asambleaId}/pre-quorum`);
+      const res = await apiFetch(`/asambleas/${asambleaId}/pre-quorum`);
       if (res.ok) {
         const data = await res.json();
         setPreQuorum(data);
@@ -83,7 +83,7 @@ export default function AttendancePage() {
     const fetchAsambleas = async () => {
       setIsLoadingEvents(true);
       try {
-        const response = await fetch(`${API_URL}/asambleas`);
+        const response = await apiFetch("/asambleas");
         if (!response.ok) {
           throw new Error("Error al obtener las asambleas");
         }
@@ -108,6 +108,20 @@ export default function AttendancePage() {
 
     fetchAsambleas();
     fetchJustificaciones();
+    apiFetch("/estatuto/multas")
+      .then((res) => (res.ok ? res.json() : []))
+      .then((data: any[]) => {
+        const multa = data.find(
+          (m) =>
+            m.estado === "Activa" &&
+            (m.codigo === "inasistencia_asamblea" ||
+              String(m.causal || "").toLowerCase().includes("inasistencia"))
+        );
+        if (multa && Number(multa.monto) > 0) {
+          setMontoMultaEstatuto(Number(multa.monto));
+        }
+      })
+      .catch(() => null);
   }, []);
 
   // 2. Cargar los vecinos y asistencias según la asamblea seleccionada
@@ -116,7 +130,7 @@ export default function AttendancePage() {
       if (!selectedEvent) return;
       setIsLoading(true);
       try {
-        const response = await fetch(`${API_URL}/asistencias/${selectedEvent}`);
+        const response = await apiFetch(`/asistencias/${selectedEvent}`);
         if (!response.ok) {
           throw new Error("Error al obtener las asistencias");
         }
@@ -149,16 +163,15 @@ export default function AttendancePage() {
 
   const handleResolverJustificacion = async (id: number, nuevoEstado: "Aprobada" | "Rechazada") => {
     try {
-      const res = await fetch(`${API_URL}/asistencias/justificaciones/${id}/resolver`, {
+      const res = await apiFetch(`/asistencias/justificaciones/${id}/resolver`, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ estado: nuevoEstado }),
       });
       if (res.ok) {
         await fetchJustificaciones();
         // Recargar asistencia para reflejar estado 'justified' / 'absent'
         if (selectedEvent) {
-          const response = await fetch(`${API_URL}/asistencias/${selectedEvent}`);
+          const response = await apiFetch(`/asistencias/${selectedEvent}`);
           if (response.ok) {
             const data = await response.json();
             const mappedList: NeighborAttendance[] = data.map((item: any) => ({
@@ -196,7 +209,7 @@ export default function AttendancePage() {
 
   const handleStatusChange = async (
     id: string,
-    status: "present" | "absent" | "excused",
+    status: "present" | "absent" | "justified",
   ) => {
     const previousList = [...attendanceList];
 
@@ -205,9 +218,8 @@ export default function AttendancePage() {
     );
 
     try {
-      const response = await fetch(`${API_URL}/asistencias/attendance`, {
+      const response = await apiFetch("/asistencias/attendance", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           eventId: selectedEvent,
           neighborId: id,
@@ -229,9 +241,8 @@ export default function AttendancePage() {
 
   const handleGenerateFines = async () => {
     try {
-      const response = await fetch(`${API_URL}/asistencias/fines/generate`, {
+      const response = await apiFetch("/asistencias/fines/generate", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ eventId: selectedEvent }),
       });
 
@@ -452,9 +463,9 @@ export default function AttendancePage() {
                         <input
                           type="radio"
                           name={`att_${neighbor.id}`}
-                          checked={neighbor.status === "excused"}
+                          checked={neighbor.status === "justified"}
                           onChange={() =>
-                            handleStatusChange(neighbor.id, "excused")
+                            handleStatusChange(neighbor.id, "justified")
                           }
                           className="w-6 h-6 text-[#00288e] focus:ring-[#00288e] border-[#c4c5d5] rounded-full cursor-pointer"
                         />
@@ -486,9 +497,13 @@ export default function AttendancePage() {
               <h3 className="text-xl font-semibold">¿Generar Multas?</h3>
             </div>
             <p className="text-[#444653] text-sm mb-6">
-              Esta acción aplicará una multa automática a todos los vecinos
-              marcados como &quot;Ausente&quot; sin licencia en esta asamblea.
-              ¿Desea continuar?
+              Esta acción aplicará una multa automática de{" "}
+              <strong className="text-[#ba1a1a]">
+                Bs. {montoMultaEstatuto.toFixed(2)}
+              </strong>{" "}
+              (según el Estatuto vigente) a todos los vecinos marcados como
+              &quot;Ausente&quot; sin licencia en esta asamblea. ¿Desea
+              continuar?
             </p>
             <div className="flex flex-col gap-2">
               <button

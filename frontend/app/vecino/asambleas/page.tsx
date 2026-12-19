@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
+import { apiFetch } from "@/lib/api";
 
 interface Vecino {
   id: number;
@@ -76,27 +77,18 @@ export default function VecinoAsambleasPage() {
       try {
         setLoading(true);
 
-        const localUser = localStorage.getItem("user");
         let vecinoActual: Vecino | null = null;
 
-        const [resVecinos, resAsambleas] = await Promise.all([
-          fetch(`${API}/vecinos`).catch(() => null),
-          fetch(`${API}/asambleas`).catch(() => null),
+        const [resPerfil, resAsambleas] = await Promise.all([
+          apiFetch("/vecinos/mi-perfil").catch(() => null),
+          apiFetch("/asambleas").catch(() => null),
         ]);
 
-        if (resVecinos && resVecinos.ok) {
-          const lista: Vecino[] = await resVecinos.json();
-          if (localUser) {
-            try {
-              const parsed = JSON.parse(localUser);
-              vecinoActual = lista.find((v) => String(v.ci) === String(parsed.ci)) || lista[0];
-            } catch {
-              vecinoActual = lista[0];
-            }
-          } else {
-            vecinoActual = lista[0];
-          }
+        if (resPerfil && resPerfil.ok) {
+          const dataPerfil = await resPerfil.json();
+          vecinoActual = dataPerfil?.vecino || null;
           setVecino(vecinoActual);
+          setAsistencias(dataPerfil?.asistencias || []);
         }
 
         if (resAsambleas && resAsambleas.ok) {
@@ -107,7 +99,7 @@ export default function VecinoAsambleasPage() {
             // Comprobar si ya confirmó asistencia previamente
             if (vecinoActual) {
               try {
-                const resPreQuorum = await fetch(`${API}/asambleas/${asambleasData[0].id}/pre-quorum?vecino_id=${vecinoActual.id}`);
+                const resPreQuorum = await apiFetch(`/asambleas/${asambleasData[0].id}/pre-quorum?vecino_id=${vecinoActual.id}`);
                 if (resPreQuorum.ok) {
                   const dataQuorum = await resPreQuorum.json();
                   if (dataQuorum.yaConfirmado) {
@@ -117,58 +109,6 @@ export default function VecinoAsambleasPage() {
               } catch (e) {
                 console.error("Error al verificar confirmación previa:", e);
               }
-            }
-          }
-        }
-
-        if (vecinoActual) {
-          const resHistorial = await fetch(`${API}/vecinos/${vecinoActual.id}/historial`).catch(() => null);
-          if (resHistorial && resHistorial.ok) {
-            const dataHist = await resHistorial.json();
-            const asistenciasDb = dataHist.asistencias || [];
-
-            // Datos de demostración enriquecidos para la defensa de grado
-            if (asistenciasDb.length === 0) {
-              setAsistencias([
-                {
-                  id: 101,
-                  asamblea_id: 1,
-                  asamblea_nombre: "Asamblea Extraordinaria: Seguridad Ciudadana",
-                  asamblea_tipo: "Asamblea Extraordinaria",
-                  asamblea_fecha: "2026-10-20",
-                  estado: "present",
-                  observacion: "Firma registrada a las 18:45. Aportó en moción de cámaras.",
-                },
-                {
-                  id: 102,
-                  asamblea_id: 2,
-                  asamblea_nombre: "Asamblea Ordinaria Mensual: Revisión de Obras",
-                  asamblea_tipo: "Asamblea Ordinaria",
-                  asamblea_fecha: "2026-09-15",
-                  estado: "absent",
-                  observacion: "Sin justificación previa. Multa reglamentaria aplicada en Folio 82.",
-                },
-                {
-                  id: 103,
-                  asamblea_id: 3,
-                  asamblea_nombre: "Asamblea Extraordinaria: Agua Potable y Tanques",
-                  asamblea_tipo: "Asamblea Extraordinaria",
-                  asamblea_fecha: "2026-08-18",
-                  estado: "justified",
-                  observacion: "Licencia médica aceptada por Directorio antes de las 12:00. Exento de multa.",
-                },
-                {
-                  id: 104,
-                  asamblea_id: 4,
-                  asamblea_nombre: "Asamblea Ordinaria Semestral: Rendición de Cuentas",
-                  asamblea_tipo: "Asamblea Ordinaria",
-                  asamblea_fecha: "2026-07-14",
-                  estado: "present",
-                  observacion: "Presente en 1er llamado. Firma en Folio 75.",
-                },
-              ]);
-            } else {
-              setAsistencias(asistenciasDb);
             }
           }
         }
@@ -186,9 +126,8 @@ export default function VecinoAsambleasPage() {
     if (confirmado || !proximaAsamblea || !vecino) return;
     setConfirmando(true);
     try {
-      const res = await fetch(`${API}/asambleas/${proximaAsamblea.id}/confirmar`, {
+      const res = await apiFetch(`/asambleas/${proximaAsamblea.id}/confirmar`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ vecino_id: vecino.id }),
       });
       if (res.ok) {
@@ -211,9 +150,8 @@ export default function VecinoAsambleasPage() {
     if (!proximaAsamblea || !vecino) return;
     setEnviandoJustificacion(true);
     try {
-      const res = await fetch(`${API}/asistencias/justificaciones`, {
+      const res = await apiFetch("/asistencias/justificaciones", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           asamblea_id: proximaAsamblea.id,
           vecino_id: vecino.id,

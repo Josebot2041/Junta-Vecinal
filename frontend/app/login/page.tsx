@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { apiFetch } from "@/lib/api";
 
 export default function LoginPage() {
   const [mode, setMode] = useState<"login" | "register">("login");
@@ -40,9 +41,8 @@ export default function LoginPage() {
     setLoading(true);
 
     try {
-      const response = await fetch("http://localhost:5000/api/auth/login", {
+      const response = await apiFetch("/auth/login", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ci, password }),
       });
 
@@ -88,9 +88,8 @@ export default function LoginPage() {
     setLoading(true);
 
     try {
-      const response = await fetch("http://localhost:5000/api/auth/register", {
+      const response = await apiFetch("/auth/register", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ci: registerData.ci,
           nombre: registerData.nombre,
@@ -105,18 +104,22 @@ export default function LoginPage() {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.message || "Error al crear la cuenta");
+        throw new Error(data.message || "Error al enviar la solicitud");
       }
 
-      // Guardar token y datos
-      localStorage.setItem("token", data.data.token);
-      localStorage.setItem("user", JSON.stringify(data.data.user));
-
-      setSuccess("¡Cuenta creada exitosamente! Redirigiendo a tu portal...");
-
-      setTimeout(() => {
-        router.push("/vecino/dashboard");
-      }, 1200);
+      setSuccess(
+        data.message || "Solicitud recibida. La directiva la revisará."
+      );
+      setRegisterData({
+        nombre: "",
+        ci: "",
+        telefono: "",
+        manzano: "",
+        lote: "",
+        direccion: "",
+        password: "",
+        confirmPassword: "",
+      });
     } catch (err: any) {
       setError(err.message || "Error al registrar la cuenta");
     } finally {

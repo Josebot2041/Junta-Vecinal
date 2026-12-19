@@ -1,8 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api";
+import { apiFetch } from "@/lib/api";
 
 interface Evento {
   id: number;
@@ -33,7 +32,7 @@ export default function AsambleasPage() {
   const fetchEventos = async () => {
     try {
       setLoading(true);
-      const response = await fetch(`${API_URL}/asambleas`);
+      const response = await apiFetch("/asambleas");
       if (response.ok) {
         const data = await response.json();
         setEventos(data);
@@ -58,20 +57,18 @@ export default function AsambleasPage() {
 
     try {
       const isEditing = editingId !== null;
-      const url = `${API_URL}/asambleas`;
+      const endpoint = "/asambleas";
       const method = isEditing ? "PUT" : "POST";
       const payload = isEditing ? { id: editingId, ...formData } : formData;
 
-      let response = await fetch(url, {
+      let response = await apiFetch(endpoint, {
         method,
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
 
       if (!response.ok && isEditing && response.status === 404) {
-        response = await fetch(`${API_URL}/asambleas/${editingId}`, {
+        response = await apiFetch(`/asambleas/${editingId}`, {
           method: "PUT",
-          headers: { "Content-Type": "application/json" },
           body: JSON.stringify(formData),
         });
       }
@@ -126,7 +123,7 @@ export default function AsambleasPage() {
   const handleDelete = async (id: number) => {
     if (!confirm("¿Estás seguro de eliminar este evento?")) return;
     try {
-      const response = await fetch(`${API_URL}/asambleas/${id}`, {
+      const response = await apiFetch(`/asambleas/${id}`, {
         method: "DELETE",
       });
 

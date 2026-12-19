@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from "react";
+import { apiFetch } from "@/lib/api";
 
 interface Comunicado {
   id: number;
@@ -62,7 +63,7 @@ export default function ComunicadosPage() {
   const fetchComunicados = async () => {
     try {
       setLoading(true);
-      const res = await fetch(`${API}/comunicados`);
+      const res = await apiFetch("/comunicados");
       if (res.ok) {
         const data = await res.json();
         setComunicados(data);
@@ -146,14 +147,13 @@ export default function ComunicadosPage() {
     setSubmitting(true);
     try {
       const isEditing = editingId !== null;
-      const url = isEditing
-        ? `${API}/comunicados/${editingId}`
-        : `${API}/comunicados`;
+      const endpoint = isEditing
+        ? `/comunicados/${editingId}`
+        : `/comunicados`;
       const method = isEditing ? "PUT" : "POST";
 
-      const res = await fetch(url, {
+      const res = await apiFetch(endpoint, {
         method,
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(formData),
       });
 
@@ -176,7 +176,7 @@ export default function ComunicadosPage() {
     if (!confirm(`¿Seguro que desea eliminar el comunicado:\n"${titulo}"?`))
       return;
     try {
-      const res = await fetch(`${API}/comunicados/${id}`, {
+      const res = await apiFetch(`/comunicados/${id}`, {
         method: "DELETE",
       });
       if (res.ok) {

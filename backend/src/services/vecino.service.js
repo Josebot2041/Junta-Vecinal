@@ -16,38 +16,60 @@ const syncSaldoEstado = async (vecinoId) => {
   );
 };
 
+const SAFE_VECINO_COLS = `
+  id, nombre, ci, telefono, manzano, lote, direccion,
+  estado_cuenta, saldo, created_at, fecha_ingreso,
+  rol, cargo, activo,
+  (password IS NOT NULL AND activo = TRUE) AS tiene_cuenta_activa
+`;
+
+const sanitizeVecino = (row) => {
+  if (!row) return null;
+  const { password: _, ...rest } = row;
+  return {
+    ...rest,
+    tiene_cuenta_activa: Boolean(row.password && row.activo !== false),
+  };
+};
+
 const vecinoService = {
   // ── Listar todos ─────────────────────────────────────────────────────────
   async getAllVecinos() {
-    const query = 'SELECT * FROM vecinos ORDER BY id ASC';
+    const query = `
+      SELECT ${SAFE_VECINO_COLS}
+      FROM vecinos
+      WHERE COALESCE(cargo, '') <> 'SuperAdmin'
+      ORDER BY id ASC
+    `;
     const { rows } = await pool.query(query);
     return rows;
   },
 
   // ── Crear vecino ─────────────────────────────────────────────────────────
   async createVecino(data) {
-    const { nombre, ci, telefono, manzano, lote, direccion } = data;
+    const { nombre, ci, telefono, manzano, lote, direccion, fecha_ingreso } = data;
     const query = `
-      INSERT INTO vecinos (nombre, ci, telefono, manzano, lote, direccion, estado_cuenta, saldo)
-      VALUES ($1, $2, $3, $4, $5, $6, 'Al día', 0.00)
+      INSERT INTO vecinos (nombre, ci, telefono, manzano, lote, direccion, fecha_ingreso, estado_cuenta, saldo)
+      VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7, CURRENT_DATE), 'Al día', 0.00)
       RETURNING *;
     `;
-    const values = [nombre, ci, telefono, manzano, lote, direccion];
+    const values = [nombre, ci, telefono, manzano, lote, direccion, fecha_ingreso || null];
     const { rows } = await pool.query(query, values);
-    return rows[0];
+    return sanitizeVecino(rows[0]);
   },
 
   // ── Actualizar vecino (PUT) ───────────────────────────────────────────────
   async updateVecino(id, data) {
-    const { nombre, ci, telefono, manzano, lote, direccion } = data;
+    const { nombre, ci, telefono, manzano, lote, direccion, fecha_ingreso } = data;
     const query = `
       UPDATE vecinos
-      SET nombre = $1, ci = $2, telefono = $3, manzano = $4, lote = $5, direccion = $6
-      WHERE id = $7
+      SET nombre = $1, ci = $2, telefono = $3, manzano = $4, lote = $5, direccion = $6,
+          fecha_ingreso = COALESCE($7, fecha_ingreso)
+      WHERE id = $8
       RETURNING *;
     `;
-    const { rows } = await pool.query(query, [nombre, ci, telefono, manzano, lote, direccion, id]);
-    return rows[0] || null;
+    const { rows } = await pool.query(query, [nombre, ci, telefono, manzano, lote, direccion, fecha_ingreso || null, id]);
+    return sanitizeVecino(rows[0]);
   },
 
   // ── Eliminar vecino (DELETE) ──────────────────────────────────────────────
@@ -78,10 +100,23 @@ const vecinoService = {
     );
 
     return {
-      vecino: vecinoRes.rows[0],
+      vecino: sanitizeVecino(vecinoRes.rows[0]),
       pagos: pagosRes.rows,
       asistencias: asistenciasRes.rows,
     };
+  },
+
+  // ── Buscar por CI ────────────────────────────────────────────────────────
+  async getByCi(ci) {
+    const { rows } = await pool.query(`SELECT ${SAFE_VECINO_COLS} FROM vecinos WHERE ci = $1 LIMIT 1`, [ci]);
+    return rows[0] || null;
+  },
+
+  // ── Perfil e historial propio por CI ─────────────────────────────────────
+  async getMiPerfil(ci) {
+    const vecino = await this.getByCi(ci);
+    if (!vecino) return null;
+    return this.getHistorialVecino(vecino.id);
   },
 
   // ── Exportar helper para uso en pago.service ──────────────────────────────

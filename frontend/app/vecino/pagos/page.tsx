@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from "react";
+import { apiFetch } from "@/lib/api";
 
 interface Vecino {
   id: number;
@@ -59,35 +60,11 @@ export default function VecinoPagosPage() {
       try {
         setLoading(true);
 
-        const localUser = localStorage.getItem("user");
-        let vecinoEncontrado: Vecino | null = null;
-
-        const resVecinos = await fetch(`${API}/vecinos`);
-        if (resVecinos.ok) {
-          const listaVecinos: Vecino[] = await resVecinos.json();
-
-          if (localUser) {
-            try {
-              const parsed = JSON.parse(localUser);
-              vecinoEncontrado =
-                listaVecinos.find((v) => String(v.ci) === String(parsed.ci)) ||
-                listaVecinos[0] ||
-                null;
-            } catch {
-              vecinoEncontrado = listaVecinos[0] || null;
-            }
-          } else {
-            vecinoEncontrado = listaVecinos[0] || null;
-          }
-          setVecino(vecinoEncontrado);
-        }
-
-        if (vecinoEncontrado) {
-          const resHistorial = await fetch(`${API}/vecinos/${vecinoEncontrado.id}/historial`);
-          if (resHistorial.ok) {
-            const dataHistorial = await resHistorial.json();
-            setPagos(dataHistorial.pagos || []);
-          }
+        const resPerfil = await apiFetch("/vecinos/mi-perfil");
+        if (resPerfil.ok) {
+          const dataPerfil = await resPerfil.json();
+          setVecino(dataPerfil?.vecino || null);
+          setPagos(dataPerfil?.pagos || []);
         }
       } catch (err) {
         console.error("Error al cargar finanzas del vecino:", err);
@@ -141,9 +118,8 @@ export default function VecinoPagosPage() {
     setSubiendoComprobante(true);
     try {
       // Registrar en la tabla pagos como Pendiente de verificación por tesorería
-      const res = await fetch(`${API}/pagos`, {
+      const res = await apiFetch("/pagos", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           vecino_id: vecino.id,
           concepto: `${comprobanteForm.concepto} (${comprobanteForm.metodo})`,
@@ -164,10 +140,10 @@ export default function VecinoPagosPage() {
           previewUrl: null,
         });
 
-        // Recargar historial
-        const resHistorial = await fetch(`${API}/vecinos/${vecino.id}/historial`);
-        if (resHistorial.ok) {
-          const data = await resHistorial.json();
+        // Recargar historial propio
+        const resPerfil = await apiFetch("/vecinos/mi-perfil");
+        if (resPerfil.ok) {
+          const data = await resPerfil.json();
           setPagos(data.pagos || []);
         }
       } else {

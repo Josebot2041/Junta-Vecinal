@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from "react";
+import { apiFetch } from "@/lib/api";
 
 interface Vecino {
   id: number;
@@ -46,7 +47,7 @@ export default function PagosPage() {
 
   const fetchVecinos = async () => {
     try {
-      const res = await fetch(`${API}/vecinos`);
+      const res = await apiFetch("/vecinos");
       if (res.ok) setVecinos(await res.json());
     } catch (error) {
       console.error("Error al cargar vecinos:", error);
@@ -55,7 +56,7 @@ export default function PagosPage() {
 
   const fetchPagos = async () => {
     try {
-      const res = await fetch(`${API}/pagos`);
+      const res = await apiFetch("/pagos");
       if (res.ok) setPagos(await res.json());
     } catch (error) {
       console.error("Error al cargar pagos:", error);
@@ -70,9 +71,8 @@ export default function PagosPage() {
     }
     setIsSubmitting(true);
     try {
-      const res = await fetch(`${API}/pagos`, {
+      const res = await apiFetch("/pagos", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           vecino_id: Number(vecinoId),
           concepto,
@@ -99,7 +99,7 @@ export default function PagosPage() {
   const handleCobrarPago = async (id: number) => {
     if (!confirm("¿Marcar este pago como cobrado?")) return;
     try {
-      const res = await fetch(`${API}/pagos/${id}/cobrar`, { method: "PATCH" });
+      const res = await apiFetch(`/pagos/${id}/cobrar`, { method: "PATCH" });
       if (res.ok) {
         fetchPagos();
       } else {
@@ -113,7 +113,7 @@ export default function PagosPage() {
   const handleEliminarPago = async (id: number) => {
     if (!confirm("¿Seguro que desea eliminar este registro de pago? Esta acción no se puede deshacer.")) return;
     try {
-      const res = await fetch(`${API}/pagos/${id}`, { method: "DELETE" });
+      const res = await apiFetch(`/pagos/${id}`, { method: "DELETE" });
       if (res.ok) {
         setPagos((prev) => prev.filter((p) => p.id !== id));
       } else {

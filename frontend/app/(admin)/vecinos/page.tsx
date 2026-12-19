@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { apiFetch } from "@/lib/api";
 
 interface VecinoItem {
   id: number | string;
@@ -10,6 +11,7 @@ interface VecinoItem {
   manzano?: string;
   lote?: string;
   direccion?: string;
+  fecha_ingreso?: string;
   estado: string;
   tipoEstado: string;
   saldo: string;
@@ -38,7 +40,10 @@ interface HistorialData {
   asistencias: AsistenciaHistorial[];
 }
 
-const API = "http://localhost:5000/api";
+const formatFechaInput = (fecha?: string) => {
+  if (!fecha) return new Date().toISOString().split("T")[0];
+  return String(fecha).split("T")[0];
+};
 
 function mapVecino(vecino: any): VecinoItem {
   const nombre = vecino.nombre || "";
@@ -70,11 +75,12 @@ export default function DashboardVecinosPage() {
 
   const [formData, setFormData] = useState({
     nombre: "", ci: "", telefono: "", manzano: "", lote: "", direccion: "",
+    fecha_ingreso: new Date().toISOString().split("T")[0],
   });
 
   const fetchVecinos = async () => {
     try {
-      const response = await fetch(`${API}/vecinos`);
+      const response = await apiFetch("/vecinos");
       if (response.ok) {
         const data = await response.json();
         setVecinos(data.map(mapVecino));
@@ -105,7 +111,10 @@ export default function DashboardVecinosPage() {
 
   const openCreateModal = () => {
     setEditingVecino(null);
-    setFormData({ nombre: "", ci: "", telefono: "", manzano: "", lote: "", direccion: "" });
+    setFormData({
+      nombre: "", ci: "", telefono: "", manzano: "", lote: "", direccion: "",
+      fecha_ingreso: new Date().toISOString().split("T")[0],
+    });
     setIsModalOpen(true);
   };
 
@@ -118,6 +127,7 @@ export default function DashboardVecinosPage() {
       manzano: String(vecino.manzano || ""),
       lote: String(vecino.lote || ""),
       direccion: String(vecino.direccion || ""),
+      fecha_ingreso: formatFechaInput(vecino.fecha_ingreso),
     });
     setIsModalOpen(true);
   };
@@ -126,12 +136,11 @@ export default function DashboardVecinosPage() {
     e.preventDefault();
     try {
       const isEditing = !!editingVecino;
-      const url = isEditing ? `${API}/vecinos/${editingVecino!.id}` : `${API}/vecinos`;
+      const endpoint = isEditing ? `/vecinos/${editingVecino!.id}` : `/vecinos`;
       const method = isEditing ? "PUT" : "POST";
 
-      const response = await fetch(url, {
+      const response = await apiFetch(endpoint, {
         method,
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(formData),
       });
 
@@ -139,7 +148,10 @@ export default function DashboardVecinosPage() {
         await fetchVecinos();
         setIsModalOpen(false);
         setEditingVecino(null);
-        setFormData({ nombre: "", ci: "", telefono: "", manzano: "", lote: "", direccion: "" });
+        setFormData({
+          nombre: "", ci: "", telefono: "", manzano: "", lote: "", direccion: "",
+          fecha_ingreso: new Date().toISOString().split("T")[0],
+        });
       } else {
         alert("Error al guardar el vecino en el servidor.");
       }
@@ -151,7 +163,7 @@ export default function DashboardVecinosPage() {
   const handleDeleteVecino = async (vecino: VecinoItem) => {
     if (!confirm(`¿Seguro que desea eliminar a ${vecino.nombre}?\nEsta acción también eliminará sus pagos y asistencias.`)) return;
     try {
-      const response = await fetch(`${API}/vecinos/${vecino.id}`, { method: "DELETE" });
+      const response = await apiFetch(`/vecinos/${vecino.id}`, { method: "DELETE" });
       if (response.ok) {
         setVecinos((prev) => prev.filter((v) => v.id !== vecino.id));
       } else {
@@ -166,7 +178,7 @@ export default function DashboardVecinosPage() {
     setLoadingHistorial(true);
     setHistorialOpen(true);
     try {
-      const response = await fetch(`${API}/vecinos/${vecino.id}/historial`);
+      const response = await apiFetch(`/vecinos/${vecino.id}/historial`);
       if (response.ok) {
         const data = await response.json();
         setHistorialData(data);
@@ -293,7 +305,14 @@ export default function DashboardVecinosPage() {
                         <div className="w-10 h-10 rounded-full bg-[#dde1ff] text-[#00288e] font-bold flex items-center justify-center text-xs">
                           {vecino.iniciales}
                         </div>
-                        <div className="font-semibold text-slate-900">{vecino.nombre}</div>
+                        <div>
+                          <div className="font-semibold text-slate-900">{vecino.nombre}</div>
+                          {vecino.fecha_ingreso && (
+                            <div className="text-[11px] text-slate-500">
+                              Ingreso: {new Date(vecino.fecha_ingreso).toLocaleDateString("es-BO")}
+                            </div>
+                          )}
+                        </div>
                       </div>
                     </td>
                     <td className="px-6 py-4 text-slate-600">{String(vecino.ci || "-")}</td>
@@ -375,17 +394,18 @@ export default function DashboardVecinosPage() {
                 <form onSubmit={handleSubmitVecino} className="space-y-4">
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     {[
-                      { label: "Nombre Completo", name: "nombre", placeholder: "Ej. Juan Pérez", required: true },
-                      { label: "Cédula de Identidad (CI)", name: "ci", placeholder: "Ej. 13378711", required: true },
-                      { label: "Teléfono", name: "telefono", placeholder: "Ej. 70712345" },
-                      { label: "Manzano", name: "manzano", placeholder: "Ej. d-3", required: true },
-                      { label: "Lote", name: "lote", placeholder: "Ej. 25", required: true },
-                      { label: "Dirección / Referencia", name: "direccion", placeholder: "Ej. Villa Calama" },
-                    ].map(({ label, name, placeholder, required }) => (
+                      { label: "Nombre Completo", name: "nombre", placeholder: "Ej. Juan Pérez", required: true, type: "text" },
+                      { label: "Cédula de Identidad (CI)", name: "ci", placeholder: "Ej. 13378711", required: true, type: "text" },
+                      { label: "Teléfono", name: "telefono", placeholder: "Ej. 70712345", type: "text" },
+                      { label: "Manzano", name: "manzano", placeholder: "Ej. d-3", required: true, type: "text" },
+                      { label: "Lote", name: "lote", placeholder: "Ej. 25", required: true, type: "text" },
+                      { label: "Dirección / Referencia", name: "direccion", placeholder: "Ej. Villa Calama", type: "text" },
+                      { label: "Fecha de Ingreso", name: "fecha_ingreso", placeholder: "", required: true, type: "date" },
+                    ].map(({ label, name, placeholder, required, type }) => (
                       <div key={name}>
                         <label className="block text-xs font-semibold text-slate-700 mb-1">{label}</label>
                         <input
-                          type="text"
+                          type={type}
                           name={name}
                           value={(formData as any)[name]}
                           onChange={handleInputChange}

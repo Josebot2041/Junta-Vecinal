@@ -1,4 +1,6 @@
 const db = require('../config/db');
+const estatutoService = require('./estatuto.service');
+const { syncSaldoEstado } = require('./vecino.service');
 
 class AsistenciaService {
   // Obtiene los vecinos y su estado de asistencia registrado para un evento
@@ -31,13 +33,23 @@ class AsistenciaService {
     return result.rows[0];
   }
 
-  // Genera multas automáticas a los vecinos ausentes sin licencia
-  async generateFines(asambleaId, monto = 50.00) {
+  // Genera multas automáticas a los vecinos ausentes sin licencia usando el monto del estatuto
+  async generateFines(asambleaId, monto = null) {
     // 1. Obtener la asamblea para obtener su nombre/fecha
     const asambleaRes = await db.query('SELECT nombre FROM asambleas WHERE id = $1', [asambleaId]);
     const asambleaNombre = asambleaRes.rows[0]?.nombre || 'Asamblea';
 
-    // 2. Insertar multa en la tabla pagos para cada vecino con estado 'absent' (o sin registro explícito)
+    // 2. Determinar monto desde tipos_multa si no se envió explícitamente
+    let montoMulta = monto !== null && monto !== undefined ? Number(monto) : null;
+    if (!montoMulta || Number.isNaN(montoMulta)) {
+      const multaEstatuto = await estatutoService.getMultaActivaPorCausal(
+        'inasistencia_asamblea',
+        'inasistencia'
+      );
+      montoMulta = multaEstatuto ? Number(multaEstatuto.monto) : 50.00;
+    }
+
+    // 3. Insertar multa en la tabla pagos para cada vecino con estado 'absent' (o sin registro explícito)
     const query = `
       INSERT INTO pagos (vecino_id, concepto, monto, estado)
       SELECT 
@@ -50,7 +62,14 @@ class AsistenciaService {
       WHERE COALESCE(a.estado, 'absent') = 'absent'
       RETURNING *;
     `;
-    const result = await db.query(query, [asambleaId, asambleaNombre, monto]);
+    const result = await db.query(query, [asambleaId, asambleaNombre, montoMulta]);
+
+    // 4. Sincronizar saldo y estado_cuenta de cada vecino multado
+    const vecinoIds = [...new Set(result.rows.map((r) => r.vecino_id).filter(Boolean))];
+    for (const vid of vecinoIds) {
+      await syncSaldoEstado(vid);
+    }
+
     return result.rows;
   }
 

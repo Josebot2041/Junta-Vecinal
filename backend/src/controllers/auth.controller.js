@@ -19,7 +19,7 @@ const login = async (req, res) => {
       data: { user, token }
     });
   } catch (error) {
-    res.status(401).json({
+    res.status(error.statusCode || 401).json({
       status: 'error',
       message: error.message || 'Error en la autenticación'
     });
@@ -28,26 +28,26 @@ const login = async (req, res) => {
 
 const register = async (req, res) => {
   try {
-    const { ci, nombre, password } = req.body;
+    const { ci, nombre, password, manzano, lote } = req.body;
 
-    if (!ci || !nombre || !password) {
+    if (!ci || !nombre || !password || !manzano || !lote) {
       return res.status(400).json({
         status: 'error',
-        message: 'El CI, nombre y contraseña son requeridos'
+        message: 'El CI, nombre, manzano, lote y contraseña son requeridos'
       });
     }
 
-    const { user, token } = await authService.registerVecino(req.body);
+    const result = await authService.registerVecino(req.body);
 
     res.status(201).json({
       status: 'success',
-      message: 'Cuenta de vecino creada exitosamente',
-      data: { user, token }
+      message: 'Solicitud recibida. La directiva la revisará.',
+      data: result
     });
   } catch (error) {
-    res.status(400).json({
+    res.status(error.statusCode || 400).json({
       status: 'error',
-      message: error.message || 'Error al registrar la cuenta'
+      message: error.message || 'Error al registrar la solicitud'
     });
   }
 };

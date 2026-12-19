@@ -1,9 +1,20 @@
 const pagoService = require('../services/pago.service');
+const vecinoService = require('../services/vecino.service');
 
 // POST /api/pagos
 const registrarPago = async (req, res, next) => {
   try {
-    const pagoData = req.body;
+    const pagoData = { ...req.body };
+    const rol = (req.user?.rol || '').toLowerCase();
+
+    if (rol === 'vecino') {
+      const propio = await vecinoService.getByCi(req.user?.ci);
+      if (!propio) {
+        return res.status(403).json({ error: 'No existe un vecino asociado a tu cuenta' });
+      }
+      pagoData.vecino_id = propio.id;
+    }
+
     const nuevoPago = await pagoService.crear(pagoData);
     res.status(201).json({ 
       message: 'Pago registrado con éxito', 

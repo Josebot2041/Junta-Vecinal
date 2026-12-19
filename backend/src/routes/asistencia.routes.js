@@ -8,14 +8,15 @@ const {
   listarJustificaciones,
   resolverJustificacion,
 } = require('../controllers/asistencia.controller');
+const { requirePermission } = require('../middlewares/auth.middleware');
 
-// Justificaciones (rutas específicas antes de param genérico)
-router.get('/justificaciones', listarJustificaciones);
+// Justificaciones (vecino puede enviar POST; admin lista y resuelve)
+router.get('/justificaciones', requirePermission('Asistencia', 'ver'), listarJustificaciones);
 router.post('/justificaciones', solicitarJustificacion);
-router.patch('/justificaciones/:id/resolver', resolverJustificacion);
+router.patch('/justificaciones/:id/resolver', requirePermission('Asistencia', 'editar'), resolverJustificacion);
 
-router.get('/:asambleaId', getAsistenciasByAsamblea);
-router.post('/attendance', registerAsistencia);
-router.post('/fines/generate', generateFines);
+router.get('/:asambleaId', requirePermission('Asistencia', 'ver'), getAsistenciasByAsamblea);
+router.post('/attendance', requirePermission('Asistencia', 'crear'), registerAsistencia);
+router.post('/fines/generate', requirePermission('Asistencia', 'crear'), generateFines);
 
 module.exports = router;
