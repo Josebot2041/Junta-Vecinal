@@ -8,7 +8,6 @@ const mobileNavItems = [
   { href: "/vecino/pagos",       label: "Pagos",       icon: "receipt_long" },
   { href: "/vecino/comunicados", label: "Avisos",      icon: "campaign" },
   { href: "/vecino/asambleas",   label: "Asambleas",   icon: "groups" },
-  { href: "/vecino/mapa",        label: "Mapa OTB",    icon: "map" },
 ];
 
 export default function VecinoNavbar() {
@@ -77,16 +76,6 @@ export default function VecinoNavbar() {
                 }`}
               >
                 Asambleas
-              </Link>
-              <Link
-                href="/vecino/mapa"
-                className={`py-1 transition-colors ${
-                  pathname === "/vecino/mapa"
-                    ? "text-[#00288e] border-b-2 border-[#00288e]"
-                    : "text-[#444653] hover:text-[#00288e]"
-                }`}
-              >
-                Mapa OTB
               </Link>
             </nav>
 
