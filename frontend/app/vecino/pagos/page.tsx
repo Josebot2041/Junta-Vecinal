@@ -22,6 +22,17 @@ interface Pago {
   estado: string;
   fecha: string;
   metodo?: string;
+  comprobante_url?: string | null;
+  motivo_rechazo?: string | null;
+}
+
+interface ConfigQr {
+  banco: string;
+  numero_cuenta: string;
+  titular: string;
+  nit: string;
+  qr_imagen_url: string | null;
+  instrucciones: string;
 }
 
 const API = "http://localhost:5000/api";
@@ -42,11 +53,20 @@ export default function VecinoPagosPage() {
 
   // Formulario subir comprobante
   const [comprobanteForm, setComprobanteForm] = useState({
+    pagoId: null as number | null,
     concepto: "Cuota Mensual",
     monto: "25.00",
     metodo: "QR Simple",
     archivoNombre: "",
     previewUrl: "" as string | null,
+  });
+  const [configQr, setConfigQr] = useState<ConfigQr>({
+    banco: "Banco Unión S.A.",
+    numero_cuenta: "10000034892144",
+    titular: "OTB Villa Calama",
+    nit: "349182029",
+    qr_imagen_url: null,
+    instrucciones: "Indicar Manzano, Lote y Nombre del vecino en la glosa.",
   });
   const [subiendoComprobante, setSubiendoComprobante] = useState(false);
   const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
@@ -60,11 +80,27 @@ export default function VecinoPagosPage() {
       try {
         setLoading(true);
 
-        const resPerfil = await apiFetch("/vecinos/mi-perfil");
+        const [resPerfil, resQr] = await Promise.all([
+          apiFetch("/vecinos/mi-perfil"),
+          apiFetch("/pagos/config-qr"),
+        ]);
         if (resPerfil.ok) {
           const dataPerfil = await resPerfil.json();
           setVecino(dataPerfil?.vecino || null);
           setPagos(dataPerfil?.pagos || []);
+        }
+        if (resQr.ok) {
+          const dataQr = await resQr.json();
+          if (dataQr?.data) {
+            setConfigQr({
+              banco: dataQr.data.banco || "Banco Unión S.A.",
+              numero_cuenta: dataQr.data.numero_cuenta || "",
+              titular: dataQr.data.titular || "OTB Villa Calama",
+              nit: dataQr.data.nit || "",
+              qr_imagen_url: dataQr.data.qr_imagen_url || null,
+              instrucciones: dataQr.data.instrucciones || "",
+            });
+          }
         }
       } catch (err) {
         console.error("Error al cargar finanzas del vecino:", err);
@@ -84,10 +120,22 @@ export default function VecinoPagosPage() {
   };
 
   const handleShareBankDetails = () => {
-    const info = `*DATOS BANCARIOS OTB VILLA CALAMA*\nBanco: Banco Unión S.A.\nCuenta Corriente: 10000034892144\nTitular: OTB Villa Calama\nNIT: 349182029\n*Glosa:* Indicar Manzano, Lote y Nombre del vecino.`;
+    const info = `*DATOS BANCARIOS ${configQr.titular.toUpperCase()}*\nBanco: ${configQr.banco}\nCuenta: ${configQr.numero_cuenta}\nTitular: ${configQr.titular}\nNIT: ${configQr.nit}\n*Glosa:* ${configQr.instrucciones}`;
     navigator.clipboard.writeText(info);
     setCopyFeedback("¡Todos los datos bancarios fueron copiados para compartir!");
     setTimeout(() => setCopyFeedback(null), 3500);
+  };
+
+  const openPagarDeudaModal = (pago: Pago) => {
+    setComprobanteForm({
+      pagoId: pago.id,
+      concepto: pago.concepto,
+      monto: String(Number(pago.monto).toFixed(2)),
+      metodo: "QR Simple",
+      archivoNombre: "",
+      previewUrl: null,
+    });
+    setComprobanteModal(true);
   };
 
   // Manejo de archivo de comprobante
@@ -114,25 +162,36 @@ export default function VecinoPagosPage() {
   const handleSubmitComprobante = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!vecino) return;
+    if (!comprobanteForm.previewUrl) {
+      alert("Por favor adjunta la foto o captura de tu comprobante de pago.");
+      return;
+    }
 
     setSubiendoComprobante(true);
     try {
-      // Registrar en la tabla pagos como Pendiente de verificación por tesorería
-      const res = await apiFetch("/pagos", {
-        method: "POST",
-        body: JSON.stringify({
-          vecino_id: vecino.id,
-          concepto: `${comprobanteForm.concepto} (${comprobanteForm.metodo})`,
-          monto: Number(comprobanteForm.monto),
-          estado: "Pendiente",
-          comprobante_url: comprobanteForm.previewUrl || null,
-        }),
-      });
+      const res = comprobanteForm.pagoId
+        ? await apiFetch(`/pagos/${comprobanteForm.pagoId}/comprobante`, {
+            method: "PATCH",
+            body: JSON.stringify({
+              comprobante_url: comprobanteForm.previewUrl,
+            }),
+          })
+        : await apiFetch("/pagos", {
+            method: "POST",
+            body: JSON.stringify({
+              vecino_id: vecino.id,
+              concepto: `${comprobanteForm.concepto} (${comprobanteForm.metodo})`,
+              monto: Number(comprobanteForm.monto),
+              estado: "Pendiente",
+              comprobante_url: comprobanteForm.previewUrl || null,
+            }),
+          });
 
       if (res.ok) {
         alert("¡Comprobante enviado a tesorería! Se verificará y registrará tu cuota.");
         setComprobanteModal(false);
         setComprobanteForm({
+          pagoId: null,
           concepto: "Cuota Mensual",
           monto: "25.00",
           metodo: "QR Simple",
@@ -144,6 +203,7 @@ export default function VecinoPagosPage() {
         const resPerfil = await apiFetch("/vecinos/mi-perfil");
         if (resPerfil.ok) {
           const data = await resPerfil.json();
+          setVecino(data.vecino || null);
           setPagos(data.pagos || []);
         }
       } else {
@@ -433,9 +493,15 @@ export default function VecinoPagosPage() {
                             </td>
                             <td className="px-4 py-3">
                               <p className="font-bold text-[#191c1e]">{p.concepto}</p>
-                              <p className="text-[11px] text-[#757684]">
-                                Aporte comunitario OTB
-                              </p>
+                              {p.estado === "Rechazado" && p.motivo_rechazo ? (
+                                <p className="text-[11px] font-semibold text-[#ba1a1a]">
+                                  Motivo: {p.motivo_rechazo}
+                                </p>
+                              ) : (
+                                <p className="text-[11px] text-[#757684]">
+                                  Aporte comunitario OTB
+                                </p>
+                              )}
                             </td>
                             <td className="px-4 py-3 font-extrabold text-[#191c1e]">
                               Bs. {Number(p.monto).toFixed(2)}
@@ -456,22 +522,38 @@ export default function VecinoPagosPage() {
                                 className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
                                   esPagado
                                     ? "bg-[#DCFCE7] text-[#166534]"
+                                    : p.estado === "Rechazado"
+                                    ? "bg-[#FEE2E2] text-[#ba1a1a]"
                                     : "bg-amber-100 text-amber-900"
                                 }`}
                               >
-                                {p.estado}
+                                {p.estado === "Pendiente" && p.comprobante_url
+                                  ? "En revisión"
+                                  : p.estado}
                               </span>
                             </td>
                             <td className="px-4 py-3 text-right">
-                              <button
-                                onClick={() => setReciboModal({ open: true, pago: p })}
-                                className="inline-flex items-center gap-1 bg-[#f2f4f6] hover:bg-[#00288e] hover:text-white text-[#00288e] px-3 py-1.5 rounded-xl font-bold text-xs transition-colors border border-[#c4c5d5] cursor-pointer"
-                              >
-                                <span className="material-symbols-outlined text-sm">
-                                  receipt
-                                </span>
-                                Ver Recibo Oficial
-                              </button>
+                              {p.estado === "Pendiente" && !p.comprobante_url ? (
+                                <button
+                                  onClick={() => openPagarDeudaModal(p)}
+                                  className="inline-flex items-center gap-1 bg-[#00288e] hover:bg-[#1e40af] text-white px-3 py-1.5 rounded-xl font-bold text-xs transition-colors cursor-pointer shadow-xs"
+                                >
+                                  <span className="material-symbols-outlined text-sm">
+                                    upload_file
+                                  </span>
+                                  Pagar / Subir Voucher
+                                </button>
+                              ) : (
+                                <button
+                                  onClick={() => setReciboModal({ open: true, pago: p })}
+                                  className="inline-flex items-center gap-1 bg-[#f2f4f6] hover:bg-[#00288e] hover:text-white text-[#00288e] px-3 py-1.5 rounded-xl font-bold text-xs transition-colors border border-[#c4c5d5] cursor-pointer"
+                                >
+                                  <span className="material-symbols-outlined text-sm">
+                                    receipt
+                                  </span>
+                                  Ver Recibo Oficial
+                                </button>
+                              )}
                             </td>
                           </tr>
                         );
@@ -509,24 +591,36 @@ export default function VecinoPagosPage() {
               </span>
             </div>
 
-            {/* Código QR Ilustrativo Nítido */}
+            {/* Código QR oficial cargado por la OTB */}
             <div className="bg-[#f2f4f6] p-4 rounded-2xl flex flex-col items-center justify-center border border-[#c4c5d5] mb-4">
-              <div className="w-48 h-48 bg-white p-3 rounded-xl shadow-sm flex flex-col items-center justify-center border border-[#c4c5d5] relative">
-                <svg
-                  className="w-full h-full text-slate-900"
-                  fill="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path d="M3 3h8v8H3V3zm2 2v4h4V5H5zm8-2h8v8h-8V3zm2 2v4h4V5h-4zM3 13h8v8H3v-8zm2 2v4h4v-4H5zm13-2h3v2h-3v-2zm-5 0h2v3h-2v-3zm2 3h3v2h-3v-2zm3 2h3v4h-3v-4zm-5 2h2v2h-2v-2zm2-2h3v2h-3v-2z"></path>
-                </svg>
-                <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                  <div className="bg-white px-2 py-0.5 rounded shadow text-[10px] font-bold text-[#00288e] border border-[#c4c5d5]">
-                    SIMPLE QR
+              {configQr.qr_imagen_url ? (
+                <div className="w-52 h-52 bg-white p-2 rounded-xl shadow-sm flex items-center justify-center border border-[#c4c5d5]">
+                  <img
+                    src={configQr.qr_imagen_url}
+                    alt="QR Oficial de Pago OTB"
+                    className="w-full h-full object-contain rounded-lg"
+                  />
+                </div>
+              ) : (
+                <div className="w-48 h-48 bg-white p-3 rounded-xl shadow-sm flex flex-col items-center justify-center border border-[#c4c5d5] relative">
+                  <svg
+                    className="w-full h-full text-slate-900"
+                    fill="currentColor"
+                    viewBox="0 0 24 24"
+                  >
+                    <path d="M3 3h8v8H3V3zm2 2v4h4V5H5zm8-2h8v8h-8V3zm2 2v4h4V5h-4zM3 13h8v8H3v-8zm2 2v4h4v-4H5zm13-2h3v2h-3v-2zm-5 0h2v3h-2v-3zm2 3h3v2h-3v-2zm3 2h3v4h-3v-4zm-5 2h2v2h-2v-2zm2-2h3v2h-3v-2z"></path>
+                  </svg>
+                  <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                    <div className="bg-white px-2 py-0.5 rounded shadow text-[10px] font-bold text-[#00288e] border border-[#c4c5d5]">
+                      QR REFERENCIAL
+                    </div>
                   </div>
                 </div>
-              </div>
-              <p className="text-xs font-bold text-[#191c1e] mt-2.5">
-                Válido desde cualquier banco de Bolivia
+              )}
+              <p className="text-xs font-bold text-[#191c1e] mt-2.5 text-center">
+                {configQr.qr_imagen_url
+                  ? "Escanea este QR desde cualquier banco de Bolivia"
+                  : "El tesorero aún no subió el QR oficial (usa los datos de cuenta)"}
               </p>
               <p className="text-[11px] text-[#757684]">
                 Habilitado 24/7 sin comisión interbancaria
@@ -540,7 +634,7 @@ export default function VecinoPagosPage() {
                   <p className="text-[10px] uppercase font-bold text-[#757684]">
                     Banco
                   </p>
-                  <p className="font-bold text-[#191c1e]">Banco Unión S.A.</p>
+                  <p className="font-bold text-[#191c1e]">{configQr.banco}</p>
                 </div>
                 <span className="material-symbols-outlined text-[#757684] text-base">
                   account_balance
@@ -550,14 +644,14 @@ export default function VecinoPagosPage() {
               <div className="flex justify-between items-center p-2.5 rounded-xl bg-[#f2f4f6]">
                 <div>
                   <p className="text-[10px] uppercase font-bold text-[#757684]">
-                    Número de Cuenta (Cta. Corriente)
+                    Número de Cuenta
                   </p>
                   <p className="font-mono font-bold text-[#00288e]">
-                    10000034892144
+                    {configQr.numero_cuenta}
                   </p>
                 </div>
                 <button
-                  onClick={() => handleCopy("10000034892144", "N° de Cuenta")}
+                  onClick={() => handleCopy(configQr.numero_cuenta, "N° de Cuenta")}
                   className="p-1 text-[#00288e] hover:bg-[#dde1ff] rounded-lg transition-colors cursor-pointer"
                   title="Copiar N° de Cuenta"
                 >
@@ -572,10 +666,10 @@ export default function VecinoPagosPage() {
                   <p className="text-[10px] uppercase font-bold text-[#757684]">
                     Titular de la Cuenta
                   </p>
-                  <p className="font-bold text-[#191c1e]">OTB Villa Calama</p>
+                  <p className="font-bold text-[#191c1e]">{configQr.titular}</p>
                 </div>
                 <button
-                  onClick={() => handleCopy("OTB Villa Calama", "Titular")}
+                  onClick={() => handleCopy(configQr.titular, "Titular")}
                   className="p-1 text-[#00288e] hover:bg-[#dde1ff] rounded-lg transition-colors cursor-pointer"
                   title="Copiar Titular"
                 >
@@ -590,10 +684,10 @@ export default function VecinoPagosPage() {
                   <p className="text-[10px] uppercase font-bold text-[#757684]">
                     NIT OTB
                   </p>
-                  <p className="font-mono font-bold text-[#191c1e]">349182029</p>
+                  <p className="font-mono font-bold text-[#191c1e]">{configQr.nit || "-"}</p>
                 </div>
                 <button
-                  onClick={() => handleCopy("349182029", "NIT")}
+                  onClick={() => handleCopy(configQr.nit || "", "NIT")}
                   className="p-1 text-[#00288e] hover:bg-[#dde1ff] rounded-lg transition-colors cursor-pointer"
                   title="Copiar NIT"
                 >
@@ -683,20 +777,29 @@ export default function VecinoPagosPage() {
                   <label className="text-xs font-bold text-[#191c1e] block mb-1">
                     Concepto de Pago *
                   </label>
-                  <select
-                    value={comprobanteForm.concepto}
-                    onChange={(e) =>
-                      setComprobanteForm({ ...comprobanteForm, concepto: e.target.value })
-                    }
-                    className="w-full h-10 px-3 border border-[#c4c5d5] rounded-xl bg-[#f2f4f6] text-xs focus:border-[#00288e] outline-none cursor-pointer"
-                  >
-                    <option value="Cuota Mensual">Cuota Mensual</option>
-                    <option value="Aporte Cancha Polifuncional">
-                      Aporte Cancha Polifuncional
-                    </option>
-                    <option value="Multa de Asamblea">Multa de Asamblea</option>
-                    <option value="Aporte Extraordinario">Aporte Extraordinario</option>
-                  </select>
+                  {comprobanteForm.pagoId ? (
+                    <input
+                      type="text"
+                      readOnly
+                      value={comprobanteForm.concepto}
+                      className="w-full h-10 px-3 border border-[#c4c5d5] rounded-xl bg-[#eceef0] text-xs font-semibold text-[#191c1e] outline-none"
+                    />
+                  ) : (
+                    <select
+                      value={comprobanteForm.concepto}
+                      onChange={(e) =>
+                        setComprobanteForm({ ...comprobanteForm, concepto: e.target.value })
+                      }
+                      className="w-full h-10 px-3 border border-[#c4c5d5] rounded-xl bg-[#f2f4f6] text-xs focus:border-[#00288e] outline-none cursor-pointer"
+                    >
+                      <option value="Cuota Mensual">Cuota Mensual</option>
+                      <option value="Aporte Cancha Polifuncional">
+                        Aporte Cancha Polifuncional
+                      </option>
+                      <option value="Multa de Asamblea">Multa de Asamblea</option>
+                      <option value="Aporte Extraordinario">Aporte Extraordinario</option>
+                    </select>
+                  )}
                 </div>
 
                 <div className="grid grid-cols-2 gap-2">
@@ -708,6 +811,7 @@ export default function VecinoPagosPage() {
                       type="number"
                       step="0.01"
                       required
+                      readOnly={Boolean(comprobanteForm.pagoId)}
                       value={comprobanteForm.monto}
                       onChange={(e) =>
                         setComprobanteForm({ ...comprobanteForm, monto: e.target.value })

@@ -22,10 +22,20 @@ interface Pago {
   estado: string;
   fecha: string;
   comprobante_url?: string;
+  motivo_rechazo?: string | null;
+}
+
+interface ConfigQr {
+  banco: string;
+  numero_cuenta: string;
+  titular: string;
+  nit: string;
+  qr_imagen_url: string | null;
+  instrucciones: string;
 }
 
 export default function PagosPage() {
-  const { showConfirm } = useModal();
+  const { showAlert, showConfirm } = useModal();
   const [selectedStatus, setSelectedStatus] = useState<"Pagado" | "Pendiente">("Pagado");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [successMessage, setSuccessMessage] = useState(false);
@@ -45,12 +55,114 @@ export default function PagosPage() {
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [reciboModal, setReciboModal] = useState<{ open: boolean; pago: Pago | null }>({ open: false, pago: null });
   const [voucherModal, setVoucherModal] = useState<{ open: boolean; pago: Pago | null }>({ open: false, pago: null });
+  const [rejectMode, setRejectMode] = useState(false);
+  const [motivoRechazo, setMotivoRechazo] = useState("");
+  const [rejecting, setRejecting] = useState(false);
+
+  // Modal Configurar QR OTB
+  const [qrModalOpen, setQrModalOpen] = useState(false);
+  const [savingQr, setSavingQr] = useState(false);
+  const [qrConfig, setQrConfig] = useState<ConfigQr>({
+    banco: "Banco Unión S.A.",
+    numero_cuenta: "10000034892144",
+    titular: "OTB Villa Calama",
+    nit: "349182029",
+    qr_imagen_url: null,
+    instrucciones: "Indicar Manzano, Lote y Nombre del vecino en la glosa.",
+  });
+  const qrFileInputRef = useRef<HTMLInputElement>(null);
   const reciboRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     fetchVecinos();
     fetchPagos();
+    fetchConfigQr();
   }, []);
+
+  const fetchConfigQr = async () => {
+    try {
+      const res = await apiFetch("/pagos/config-qr");
+      if (res.ok) {
+        const json = await res.json();
+        if (json?.data) {
+          setQrConfig({
+            banco: json.data.banco || "",
+            numero_cuenta: json.data.numero_cuenta || "",
+            titular: json.data.titular || "",
+            nit: json.data.nit || "",
+            qr_imagen_url: json.data.qr_imagen_url || null,
+            instrucciones: json.data.instrucciones || "",
+          });
+        }
+      }
+    } catch (error) {
+      console.error("Error al cargar config QR:", error);
+    }
+  };
+
+  const handleQrFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      setQrConfig((prev) => ({ ...prev, qr_imagen_url: reader.result as string }));
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleSaveConfigQr = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingQr(true);
+    try {
+      const res = await apiFetch("/pagos/config-qr", {
+        method: "PUT",
+        body: JSON.stringify(qrConfig),
+      });
+      if (res.ok) {
+        setQrModalOpen(false);
+        await showAlert({
+          type: "success",
+          title: "QR y cuenta actualizados",
+          message: "Los vecinos ya pueden ver el nuevo código QR y los datos bancarios en su portal.",
+        });
+      } else if (res.status !== 403) {
+        await showAlert({ type: "error", message: "No se pudo guardar la configuración QR." });
+      }
+    } catch {
+      await showAlert({ type: "error", message: "Error de conexión al guardar QR." });
+    } finally {
+      setSavingQr(false);
+    }
+  };
+
+  const handleRechazarVoucher = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!voucherModal.pago) return;
+    setRejecting(true);
+    try {
+      const res = await apiFetch(`/pagos/${voucherModal.pago.id}/rechazar`, {
+        method: "PATCH",
+        body: JSON.stringify({ motivo_rechazo: motivoRechazo }),
+      });
+      if (res.ok) {
+        setVoucherModal({ open: false, pago: null });
+        setRejectMode(false);
+        setMotivoRechazo("");
+        await fetchPagos();
+        await showAlert({
+          type: "info",
+          title: "Comprobante rechazado",
+          message: "El pago fue marcado como Rechazado y el vecino verá el motivo en su portal.",
+        });
+      } else if (res.status !== 403) {
+        await showAlert({ type: "error", message: "No se pudo rechazar el comprobante." });
+      }
+    } catch {
+      await showAlert({ type: "error", message: "Error de conexión al rechazar el comprobante." });
+    } finally {
+      setRejecting(false);
+    }
+  };
 
   const fetchVecinos = async () => {
     try {
@@ -190,7 +302,7 @@ export default function PagosPage() {
   const cobradoHoy = pagos
     .filter((p) => p.fecha?.startsWith(hoyStr) && p.estado === "Pagado")
     .reduce((acc, curr) => acc + Number(curr.monto), 0);
-  const pendientesList = pagos.filter((p) => p.estado !== "Pagado");
+  const pendientesList = pagos.filter((p) => p.estado === "Pendiente");
   const totalPendiente = pendientesList.reduce((acc, curr) => acc + Number(curr.monto), 0);
   const pagadosList = pagos.filter((p) => p.estado === "Pagado");
   const cajaGeneral = pagadosList.reduce((acc, curr) => acc + Number(curr.monto), 0);
@@ -225,14 +337,25 @@ export default function PagosPage() {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={openCreateModal}
-          className="px-6 py-3 bg-[#1e40af] hover:bg-[#00288e] text-white font-semibold text-sm rounded-xl flex items-center justify-center gap-2 transition-all active:scale-95 shrink-0 cursor-pointer shadow-sm"
-        >
-          <span className="material-symbols-outlined text-[20px]">add</span>
-          <span>Registrar cobro</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-3 shrink-0">
+          <button
+            type="button"
+            onClick={() => setQrModalOpen(true)}
+            className="px-5 py-3 bg-white border border-[#1e40af] text-[#1e40af] hover:bg-[#f2f4f6] font-semibold text-sm rounded-xl flex items-center justify-center gap-2 transition-all cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[20px]">qr_code_2</span>
+            <span>Configurar QR / Cuenta</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={openCreateModal}
+            className="px-6 py-3 bg-[#1e40af] hover:bg-[#00288e] text-white font-semibold text-sm rounded-xl flex items-center justify-center gap-2 transition-all active:scale-95 shrink-0 cursor-pointer shadow-sm"
+          >
+            <span className="material-symbols-outlined text-[20px]">add</span>
+            <span>Registrar cobro</span>
+          </button>
+        </div>
       </div>
 
       {/* 3 Tarjetas Resumen */}
@@ -306,6 +429,7 @@ export default function PagosPage() {
                 <option value="Todos">Todos los estados</option>
                 <option value="Pagado">Pagado</option>
                 <option value="Pendiente">Pendiente</option>
+                <option value="Rechazado">Rechazado</option>
               </select>
             </div>
 
@@ -373,7 +497,14 @@ export default function PagosPage() {
                       <p className="font-semibold text-[#191c1e]">{p.vecino_nombre || "Desconocido"}</p>
                       <p className="text-xs text-[#444653]">Mz: {p.manzano || "-"} | Lote: {p.lote || "-"}</p>
                     </td>
-                    <td className="px-4 py-3.5 text-[#444653]">{p.concepto}</td>
+                    <td className="px-4 py-3.5 text-[#444653]">
+                      {p.concepto}
+                      {p.estado === "Rechazado" && p.motivo_rechazo && (
+                        <p className="text-xs text-[#ba1a1a] mt-0.5">
+                          Motivo: {p.motivo_rechazo}
+                        </p>
+                      )}
+                    </td>
                     <td className="px-4 py-3.5 text-right font-bold text-[#191c1e]">
                       Bs. {Number(p.monto).toFixed(2)}
                     </td>
@@ -382,6 +513,8 @@ export default function PagosPage() {
                         className={`px-3 py-1 text-xs font-bold rounded-full ${
                           p.estado === "Pagado"
                             ? "bg-[#DCFCE7] text-[#166534]"
+                            : p.estado === "Rechazado"
+                            ? "bg-[#FEE2E2] text-[#ba1a1a]"
                             : "bg-amber-100 text-amber-900"
                         }`}
                       >
@@ -395,7 +528,11 @@ export default function PagosPage() {
                       <div className="flex items-center justify-center gap-1">
                         {p.comprobante_url && (
                           <button
-                            onClick={() => setVoucherModal({ open: true, pago: p })}
+                            onClick={() => {
+                              setRejectMode(false);
+                              setMotivoRechazo("");
+                              setVoucherModal({ open: true, pago: p });
+                            }}
                             title="Ver voucher / comprobante de pago subido"
                             className="p-1.5 rounded-lg text-[#00288e] bg-[#dde1ff]/60 hover:bg-[#00288e] hover:text-white transition-all relative cursor-pointer"
                           >
@@ -403,7 +540,7 @@ export default function PagosPage() {
                             <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-emerald-500 border-2 border-white rounded-full"></span>
                           </button>
                         )}
-                        {p.estado !== "Pagado" && (
+                        {p.estado === "Pendiente" && (
                           <button
                             onClick={() => handleCobrarPago(p.id)}
                             title="Marcar como cobrado"
@@ -727,31 +864,212 @@ export default function PagosPage() {
                 </div>
               </div>
 
-              <div className="p-4 bg-slate-50 border-t border-slate-200 flex justify-end gap-3">
-                <button
-                  type="button"
-                  onClick={() => setVoucherModal({ open: false, pago: null })}
-                  className="px-4 py-2 border border-slate-300 rounded-xl text-sm font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
-                >
-                  Cerrar
-                </button>
-                {voucherModal.pago.estado !== "Pagado" && (
+              <div className="p-4 bg-slate-50 border-t border-slate-200 space-y-3">
+                {rejectMode && voucherModal.pago.estado !== "Pagado" && (
+                  <form onSubmit={handleRechazarVoucher} className="space-y-3 bg-white p-3.5 rounded-xl border border-[#ba1a1a]/30">
+                    <label className="block text-xs font-bold text-[#ba1a1a]">
+                      Motivo del rechazo (lo verá el vecino)
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={motivoRechazo}
+                      onChange={(e) => setMotivoRechazo(e.target.value)}
+                      placeholder="Ej: Captura borrosa, monto incorrecto o transferencia no reflejada"
+                      className="w-full px-3 py-2 border border-[#c4c5d5] rounded-xl text-sm outline-none focus:border-[#ba1a1a]"
+                    />
+                    <div className="flex justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setRejectMode(false)}
+                        className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold text-slate-600 cursor-pointer"
+                      >
+                        Cancelar
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={rejecting}
+                        className="px-4 py-1.5 bg-[#ba1a1a] hover:bg-[#93000a] text-white rounded-lg text-xs font-bold cursor-pointer disabled:opacity-60"
+                      >
+                        {rejecting ? "Rechazando..." : "Confirmar rechazo"}
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                <div className="flex flex-wrap justify-end gap-2">
                   <button
                     type="button"
                     onClick={() => {
-                      if (voucherModal.pago) {
-                        handleCobrarPago(voucherModal.pago.id);
-                        setVoucherModal({ open: false, pago: null });
-                      }
+                      setRejectMode(false);
+                      setVoucherModal({ open: false, pago: null });
                     }}
-                    className="px-5 py-2 bg-[#00288e] hover:bg-[#1e40af] text-white rounded-xl text-sm font-bold flex items-center gap-2 shadow-sm cursor-pointer"
+                    className="px-4 py-2 border border-slate-300 rounded-xl text-sm font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
                   >
-                    <span className="material-symbols-outlined text-sm">verified</span>
-                    Aprobar y Marcar como Cobrado
+                    Cerrar
                   </button>
-                )}
+                  {voucherModal.pago.estado === "Pendiente" && !rejectMode && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setRejectMode(true)}
+                        className="px-4 py-2 bg-white border border-[#ba1a1a] text-[#ba1a1a] hover:bg-red-50 rounded-xl text-sm font-bold flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <span className="material-symbols-outlined text-sm">cancel</span>
+                        Rechazar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (voucherModal.pago) {
+                            handleCobrarPago(voucherModal.pago.id);
+                            setVoucherModal({ open: false, pago: null });
+                          }
+                        }}
+                        className="px-5 py-2 bg-[#00288e] hover:bg-[#1e40af] text-white rounded-xl text-sm font-bold flex items-center gap-2 shadow-sm cursor-pointer"
+                      >
+                        <span className="material-symbols-outlined text-sm">verified</span>
+                        Aprobar y Marcar como Cobrado
+                      </button>
+                    </>
+                  )}
+                </div>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Modal Configurar QR y Cuenta Bancaria OTB ── */}
+      {qrModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4 overflow-y-auto">
+          <div className="bg-white border border-[#c4c5d5] rounded-2xl shadow-xl w-full max-w-lg overflow-hidden my-8">
+            <div className="px-6 py-4 border-b border-[#c4c5d5] flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-[#dde1ff] text-[#00288e] flex items-center justify-center">
+                  <span className="material-symbols-outlined text-[20px]">qr_code_2</span>
+                </div>
+                <div>
+                  <h2 className="text-lg font-bold text-[#191c1e]">Configurar QR y Cuenta de Cobro</h2>
+                  <p className="text-xs text-[#444653]">Se mostrará a todos los vecinos en su portal</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setQrModalOpen(false)}
+                className="p-1.5 rounded-lg text-[#444653] hover:bg-[#f2f4f6] cursor-pointer"
+              >
+                <span className="material-symbols-outlined">close</span>
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveConfigQr} className="p-6 space-y-4">
+              <div>
+                <label className="block text-sm font-semibold text-[#191c1e] mb-1.5">
+                  Imagen del Código QR del Barrio / OTB
+                </label>
+                <input
+                  ref={qrFileInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleQrFileChange}
+                  className="hidden"
+                />
+                <div
+                  onClick={() => qrFileInputRef.current?.click()}
+                  className="border-2 border-dashed border-[#c4c5d5] hover:border-[#00288e] rounded-2xl p-4 bg-[#f7f9fb] flex flex-col items-center justify-center gap-2 cursor-pointer transition-colors"
+                >
+                  {qrConfig.qr_imagen_url ? (
+                    <>
+                      <img
+                        src={qrConfig.qr_imagen_url}
+                        alt="QR de la OTB"
+                        className="max-h-48 w-auto object-contain rounded-xl border border-[#c4c5d5] bg-white p-2"
+                      />
+                      <span className="text-xs font-semibold text-[#00288e]">
+                        Clic para cambiar imagen del QR
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <span className="material-symbols-outlined text-4xl text-[#757684]">add_photo_alternate</span>
+                      <span className="text-sm font-semibold text-[#191c1e]">Subir imagen del QR (PNG / JPG)</span>
+                      <span className="text-xs text-[#444653]">Genera el QR desde la app de tu banco y súbelo aquí</span>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-[#191c1e] mb-1">Banco</label>
+                  <input
+                    type="text"
+                    required
+                    value={qrConfig.banco}
+                    onChange={(e) => setQrConfig({ ...qrConfig, banco: e.target.value })}
+                    className="w-full px-3.5 py-2 border border-[#c4c5d5] rounded-xl text-sm outline-none focus:border-[#00288e]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#191c1e] mb-1">Número de Cuenta</label>
+                  <input
+                    type="text"
+                    required
+                    value={qrConfig.numero_cuenta}
+                    onChange={(e) => setQrConfig({ ...qrConfig, numero_cuenta: e.target.value })}
+                    className="w-full px-3.5 py-2 border border-[#c4c5d5] rounded-xl text-sm outline-none focus:border-[#00288e]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#191c1e] mb-1">Titular</label>
+                  <input
+                    type="text"
+                    required
+                    value={qrConfig.titular}
+                    onChange={(e) => setQrConfig({ ...qrConfig, titular: e.target.value })}
+                    className="w-full px-3.5 py-2 border border-[#c4c5d5] rounded-xl text-sm outline-none focus:border-[#00288e]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#191c1e] mb-1">NIT / CI</label>
+                  <input
+                    type="text"
+                    value={qrConfig.nit}
+                    onChange={(e) => setQrConfig({ ...qrConfig, nit: e.target.value })}
+                    className="w-full px-3.5 py-2 border border-[#c4c5d5] rounded-xl text-sm outline-none focus:border-[#00288e]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#191c1e] mb-1">Instrucciones para el vecino</label>
+                <input
+                  type="text"
+                  value={qrConfig.instrucciones}
+                  onChange={(e) => setQrConfig({ ...qrConfig, instrucciones: e.target.value })}
+                  className="w-full px-3.5 py-2 border border-[#c4c5d5] rounded-xl text-sm outline-none focus:border-[#00288e]"
+                />
+              </div>
+
+              <div className="flex justify-end gap-3 pt-2 border-t border-[#e0e3e5]">
+                <button
+                  type="button"
+                  onClick={() => setQrModalOpen(false)}
+                  className="px-4 py-2 border border-[#c4c5d5] text-[#444653] rounded-xl text-sm font-semibold hover:bg-[#f2f4f6] cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingQr}
+                  className="px-5 py-2 bg-[#1e40af] hover:bg-[#00288e] text-white rounded-xl text-sm font-semibold flex items-center gap-2 shadow-sm cursor-pointer disabled:opacity-60"
+                >
+                  <span className="material-symbols-outlined text-[18px]">save</span>
+                  {savingQr ? "Guardando..." : "Guardar QR y Cuenta"}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
